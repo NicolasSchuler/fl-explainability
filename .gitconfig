@@ -1,0 +1,13 @@
+[user]
+	email = uefuc@student.kit.edu
+  name = Nicolas Sebastian Schuler
+  signingkey = /home/nicolas/.ssh/gitlab_scc.pub
+
+[commit]
+	gpgsign = true
+
+[gpg]
+	format = ssh
+
+[gpg "ssh"]
+	allowedSignersFile = /home/nicolas/ma-thesis/thesis/allowed_signers
