@@ -16,6 +16,7 @@ from fl_explainer.task import (
     calc_captum_saliency,
     calc_pytorch_gradcam,
     calc_shap_deepexplainer_attribution,
+    calc_shap_gradientexplainer_attribution,
 )
 import torch
 
@@ -68,6 +69,8 @@ class Explainer(ABC):
                         self.explain = calc_captum_lime  # pyright: ignore[reportAttributeAccessIssue]
                     case ExplainerMethod.PYTORCH_GRAD_CAM:
                         self.explain = calc_pytorch_gradcam  # pyright: ignore[reportAttributeAccessIssue]
+                    case ExplainerMethod.SHAP_GRADIENT_EXPLAINER:
+                        self.explain = calc_shap_gradientexplainer_attribution  # pyright: ignore[reportAttributeAccessIssue]
                     case _:
                         raise ExplainerNotImplemented()
 

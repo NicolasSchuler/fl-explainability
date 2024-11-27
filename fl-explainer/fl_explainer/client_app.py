@@ -19,10 +19,9 @@ from flwr.common import (
 )
 from flwr.common.logger import log
 
-from fl_explainer.common import RESULT_PATH, ExplainerMethod
+from fl_explainer.common import RESULT_PATH, ExplainerMethod, free_cuda
 from fl_explainer.explainer import Explainer
 from fl_explainer.task import (
-    Net,
     get_weights,
     load_data,
     load_validation_data,
@@ -30,6 +29,7 @@ from fl_explainer.task import (
     test,
     test_validation_prediction,
     train,
+    get_model,
 )
 
 
@@ -50,6 +50,7 @@ class FlowerClient(Client):
         self.net.to(self.device)
         self.explainer_methods = explainer_methods
 
+    @free_cuda
     def fit(self, ins: FitIns):
         log(INFO, f"[Client {self.partition_id}] fit, config: {ins.config}")
 
@@ -71,6 +72,7 @@ class FlowerClient(Client):
             metrics={"train_loss": train_loss},
         )
 
+    @free_cuda
     def evaluate(self, ins: EvaluateIns) -> EvaluateRes:
         log(INFO, f"[Client {self.partition_id}] evaluate, config: {ins.config}")
         server_round = ins.config["server_round"]
@@ -82,6 +84,14 @@ class FlowerClient(Client):
         # TODO: Fix double evaluation here
         loss, accuracy = test(self.net, self.valloader, self.device)
 
+        torch.save(
+            self.net.state_dict(),
+            RESULT_PATH + f"model.client.{self.partition_id}.{server_round}.pth",
+        )
+        log(
+            INFO,
+            f"[Client {self.partition_id}] evaluation loss: {loss:.6f}; accuracy: {accuracy:.6f}",
+        )
         valloader = load_validation_data(self.num_partitions)
         if self.explainer_methods:
             for method in self.explainer_methods:
@@ -137,8 +147,13 @@ class FlowerClient(Client):
 
 
 def client_fn(context: Context):
-    net = torch.compile(Net())
-    explainer_methods = [ExplainerMethod.CAPTUM_DEEPLIFT_SHAP]
+    net = torch.compile(get_model())
+    explainer_methods = [
+        ExplainerMethod.SHAP_GRADIENT_EXPLAINER,
+        ExplainerMethod.CAPTUM_DEEPLIFT_SHAP,
+        ExplainerMethod.PYTORCH_GRAD_CAM,
+        ExplainerMethod.CAPTUM_SALIENCY,
+    ]
     return FlowerClient(context, net, explainer_methods).to_client()
 
 

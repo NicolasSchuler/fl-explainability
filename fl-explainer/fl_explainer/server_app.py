@@ -17,13 +17,13 @@ from flwr.server import ServerApp, ServerAppComponents, ServerConfig
 from flwr.server.client_manager import ClientManager
 from flwr.server.client_proxy import ClientProxy
 from flwr.server.strategy import FedAvg, Strategy
-from fl_explainer.common import RESULT_PATH, ExplainerMethod
+from fl_explainer.common import RESULT_PATH, ExplainerMethod, free_cuda
 from fl_explainer.task import (
-    Net,
     get_weights,
     load_validation_data,
     set_weights,
     test_validation_prediction,
+    get_model,
 )
 
 from fl_explainer.explainer import Explainer
@@ -36,13 +36,14 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             self.explainer_methods = kwargs.pop("explainer_methods", [])
             self.explainer_methods_kwargs = kwargs.pop("explainer_methods_kwargs", {})
             self.explainer_methods_metrics = kwargs.pop("explainer_methods_metrics", {})
-            self.Model = kwargs.pop("model")
+            self.model = kwargs.pop("model")
             self.device: torch.device = torch.device(
                 "cuda:0" if torch.cuda.is_available() else "cpu"
             )
             self.number_partitions = None
             super().__init__(*pos_args, **kwargs)
 
+        @free_cuda
         def evaluate(self, server_round, parameters):
             log(INFO, f"[ROUND {server_round}] Evaluate Global Model")
 
@@ -50,9 +51,13 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             # Don't evaluate first two rounds
             if server_round > 1:
                 # Load model
-                net = torch.compile(self.Model())
+                net = torch.compile(self.model())
                 set_weights(net, parameters_ndarrays)
                 net.to(self.device)  # pyright: ignore[reportFunctionMemberAccess]
+                torch.save(
+                    net.state_dict(), RESULT_PATH + f"model.server.{server_round}.pth"
+                )
+
                 # Start evaluation
                 valloader = load_validation_data(
                     self.context.state.configs_records["config"]["num-clients"]
@@ -122,19 +127,24 @@ def server_fn(context: Context):
     min_available_clients = int(context.run_config["min-available-clients"])
 
     # Initialize model parameters
-    ndarrays = get_weights(Net())
+    ndarrays = get_weights(get_model())
     parameters = ndarrays_to_parameters(ndarrays)
 
     ExplainerStrategy = generate_explainer_strategy(FedAvg)
     log(INFO, context)
     strategy = ExplainerStrategy(
         context=context,
-        model=Net,
+        model=get_model,
         fraction_fit=fraction_fit,
         fraction_evaluate=fraction_evaluate,
         min_available_clients=min_available_clients,
         initial_parameters=parameters,
-        explainer_methods=[ExplainerMethod.CAPTUM_DEEPLIFT_SHAP],
+        explainer_methods=[
+            ExplainerMethod.PYTORCH_GRAD_CAM,
+            ExplainerMethod.CAPTUM_SALIENCY,
+            ExplainerMethod.CAPTUM_DEEPLIFT_SHAP,
+            ExplainerMethod.SHAP_GRADIENT_EXPLAINER,
+        ],
     )  # type: ignore
     config = ServerConfig(num_rounds=num_rounds)
 

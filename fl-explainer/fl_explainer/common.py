@@ -5,16 +5,21 @@ from typing import NamedTuple
 from flwr.common import log
 from logging import INFO
 import numpy as np
+import torch
 
 # Constants
 SEED = 28467
-BACKGROUND_SIZE = 1000
+BACKGROUND_SIZE = 75
 RESULT_PATH = os.getcwd() + "/results/experiment-1/"
+LR = 0.001
+MOMENTUM = 0.9
+TEST_SIZE = 0.2
 
 
 class ExplainerMethod(StrEnum):
     # https://github.com/shap/shap
     SHAP_DEEP_EXPLAINER = "shap.deep_explainer"
+    SHAP_GRADIENT_EXPLAINER = "shap.gradient_explainer"
 
     # https://github.com/pytorch/captum
     CAPTUM_INTEGRATED_GRADIENTS = "captum.integrated_gradients"
@@ -146,13 +151,29 @@ class Explanation(NamedTuple):
     attribution_predictions: np.ndarray
 
 
+# Wrapper functions
+
+
 def timeit(func):
+    """Measures function execution time and logs as INFO."""
+
     def wrapper(*args, **kwargs):
         start = time.perf_counter()
         result = func(*args, **kwargs)
         end = time.perf_counter()
         elapsed = end - start
         log(INFO, f"Time taken: {elapsed:.6f} seconds")
+        return result
+
+    return wrapper
+
+
+def free_cuda(func):
+    """Frees cuda cache after function execution"""
+
+    def wrapper(*args, **kwargs):
+        result = func(*args, **kwargs)
+        torch.cuda.empty_cache()
         return result
 
     return wrapper
