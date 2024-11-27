@@ -1,0 +1,9 @@
+.ipynb_checkpoints
+data/
+.envs/
+experiments/
+__pycache__
+logs/
+pyrightconfig.json
+results/
+.venv/
