@@ -676,7 +676,6 @@ def calc_captum_lime(net, valloader, device):
 
 @timeit
 def calc_pytorch_gradcam(net, valloader, device):
-    net.train()
     target_layers = [net.features[0][0]]
     idxs = {}
     predictions = None

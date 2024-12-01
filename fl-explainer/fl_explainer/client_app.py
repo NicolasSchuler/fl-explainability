@@ -2,6 +2,7 @@ from logging import INFO
 from typing import List
 
 import numpy as np
+from pandas.core.generic import Expanding
 import torch
 from flwr.client import Client, ClientApp
 from flwr.common import (
@@ -19,7 +20,7 @@ from flwr.common import (
 )
 from flwr.common.logger import log
 
-from fl_explainer.common import RESULT_PATH, ExplainerMethod, free_cuda
+from fl_explainer.common import RESULT_PATH, ExplainerMethod, cleanup, free_cuda
 from fl_explainer.explainer import Explainer
 from fl_explainer.task import (
     get_weights,
@@ -50,7 +51,6 @@ class FlowerClient(Client):
         self.net.to(self.device)
         self.explainer_methods = explainer_methods
 
-    @free_cuda
     def fit(self, ins: FitIns):
         log(INFO, f"[Client {self.partition_id}] fit, config: {ins.config}")
 
@@ -64,6 +64,7 @@ class FlowerClient(Client):
         parameters_updated = ndarrays_to_parameters(ndarrays_updated)
 
         status = Status(code=Code.OK, message="Success")
+        del self.net
 
         return FitRes(
             status=status,
@@ -72,7 +73,6 @@ class FlowerClient(Client):
             metrics={"train_loss": train_loss},
         )
 
-    @free_cuda
     def evaluate(self, ins: EvaluateIns) -> EvaluateRes:
         log(INFO, f"[Client {self.partition_id}] evaluate, config: {ins.config}")
         server_round = ins.config["server_round"]
@@ -118,10 +118,12 @@ class FlowerClient(Client):
             val_predictions=val_predictions,
         )
         #  -- End explanations
-        del valloader, val_predictions, val_labels
+        del valloader, val_predictions, val_labels, self.net
         # Build and return response
         status = Status(code=Code.OK, message="Success")
         log(INFO, f"[Client {self.partition_id}] accuracy: {float(accuracy)}")
+
+        cleanup()
         return EvaluateRes(
             status=status,
             loss=float(loss),
@@ -149,9 +151,9 @@ class FlowerClient(Client):
 def client_fn(context: Context):
     net = torch.compile(get_model())
     explainer_methods = [
+        # ExplainerMethod.PYTORCH_GRAD_CAM,
         ExplainerMethod.SHAP_GRADIENT_EXPLAINER,
         ExplainerMethod.CAPTUM_DEEPLIFT_SHAP,
-        ExplainerMethod.PYTORCH_GRAD_CAM,
         ExplainerMethod.CAPTUM_SALIENCY,
     ]
     return FlowerClient(context, net, explainer_methods).to_client()

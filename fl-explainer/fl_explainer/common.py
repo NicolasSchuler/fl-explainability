@@ -6,10 +6,11 @@ from flwr.common import log
 from logging import INFO
 import numpy as np
 import torch
+import gc
 
 # Constants
 SEED = 28467
-BACKGROUND_SIZE = 75
+BACKGROUND_SIZE = 50
 RESULT_PATH = os.getcwd() + "/results/experiment-1/"
 LR = 0.001
 MOMENTUM = 0.9
@@ -177,3 +178,8 @@ def free_cuda(func):
         return result
 
     return wrapper
+
+
+def cleanup():
+    gc.collect()
+    torch.cuda.empty_cache()

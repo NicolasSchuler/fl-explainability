@@ -17,7 +17,7 @@ from flwr.server import ServerApp, ServerAppComponents, ServerConfig
 from flwr.server.client_manager import ClientManager
 from flwr.server.client_proxy import ClientProxy
 from flwr.server.strategy import FedAvg, Strategy
-from fl_explainer.common import RESULT_PATH, ExplainerMethod, free_cuda
+from fl_explainer.common import RESULT_PATH, ExplainerMethod, cleanup, free_cuda
 from fl_explainer.task import (
     get_weights,
     load_validation_data,
@@ -43,7 +43,6 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             self.number_partitions = None
             super().__init__(*pos_args, **kwargs)
 
-        @free_cuda
         def evaluate(self, server_round, parameters):
             log(INFO, f"[ROUND {server_round}] Evaluate Global Model")
 
@@ -84,6 +83,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                 )
                 # Make sure to delete objects
                 del valloader, val_predictions, val_labels, net
+                cleanup()
             return super().evaluate(server_round, parameters)
 
         def _set_number_clients(self, num_clients: int):
@@ -140,7 +140,7 @@ def server_fn(context: Context):
         min_available_clients=min_available_clients,
         initial_parameters=parameters,
         explainer_methods=[
-            ExplainerMethod.PYTORCH_GRAD_CAM,
+            # ExplainerMethod.PYTORCH_GRAD_CAM,
             ExplainerMethod.CAPTUM_SALIENCY,
             ExplainerMethod.CAPTUM_DEEPLIFT_SHAP,
             ExplainerMethod.SHAP_GRADIENT_EXPLAINER,
