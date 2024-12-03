@@ -6,7 +6,12 @@ build-backend = "hatchling.build"
 name = "fl-explainer"
 version = "1.0.0"
 description = ""
-license = "Apache-2.0"
+license = "MIT"
+readme = "../README.md"
+requires-python = ">=3.12"
+authors = [
+  { name = "Nicolas Sebastian Schuler", email = "nicolas.schuler@student.kit.edu" },
+]
 dependencies = [
   "flwr[simulation]>=1.13.1",
   "flwr-datasets[vision]>=0.4.0",
@@ -41,3 +46,7 @@ options.backend.client-resources.num-cpus = 1   # each ClientApp assumes to use 
 options.backend.client-resources.num-gpus = 1.0 # no GPU access to the ClientApp (default is 0.0)
 #options.backend.init_args.num_cpus = 1 # Only expose 1 CPU to the simulation
 #options.backend.init_args.num_gpus = 1 # Expose a single GPU to the simulation
+
+[tool.pyright]
+venvPath = "../"
+venv = ".venv"

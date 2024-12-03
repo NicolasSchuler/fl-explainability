@@ -7,3 +7,6 @@ logs/
 pyrightconfig.json
 results/
 .venv/
+*.log
+logs/
+
