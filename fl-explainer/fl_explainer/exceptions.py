@@ -1,0 +1,10 @@
+class ExplanationNotCalculated(Exception):
+    pass
+
+
+class ExplainerNotImplemented(Exception):
+    pass
+
+
+class DirectoryNotFoundError(Exception):
+    pass

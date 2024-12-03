@@ -1,185 +1,183 @@
-import os
-import time
-from enum import StrEnum
-from typing import NamedTuple
-from flwr.common import log
-from logging import INFO
-import numpy as np
-import torch
-import gc
+from enum import StrEnum, unique
 
-# Constants
-SEED = 28467
-BACKGROUND_SIZE = 50
-RESULT_PATH = os.getcwd() + "/results/experiment-1/"
-LR = 0.001
-MOMENTUM = 0.9
-TEST_SIZE = 0.2
+from fl_explainer.exceptions import ExplainerNotImplemented
+from fl_explainer.methods import (
+    calc_captum_deconvolution,
+    calc_captum_deeplift,
+    calc_captum_deeplift_shap,
+    calc_captum_gradient_shap,
+    calc_captum_guided_backprop,
+    calc_captum_guided_gradcam,
+    calc_captum_input_x_gradient,
+    calc_captum_integrated_gradients,
+    calc_captum_lime,
+    calc_captum_saliency,
+    calc_pytorch_gradcam,
+    calc_shap_deepexplainer,
+    calc_shap_gradient_exaplainer,
+)
 
 
-class ExplainerMethod(StrEnum):
+@unique
+class ExplainerMethods(StrEnum):
     # https://github.com/shap/shap
-    SHAP_DEEP_EXPLAINER = "shap.deep_explainer"
-    SHAP_GRADIENT_EXPLAINER = "shap.gradient_explainer"
+    SHAP_GRADIENT_EXPLAINER = "explainer.shap.gradient_explainer"
 
     # https://github.com/pytorch/captum
-    CAPTUM_INTEGRATED_GRADIENTS = "captum.integrated_gradients"
-    CAPTUM_SALIENCY = "captum.saliency"
-    CAPTUM_DEEPLIFT = "captum.deeplift"
-    CAPTUM_DEEPLIFT_SHAP = "captum.deeplift_shap"
-    CAPTUM_GRADIENT_SHAP = "captum.gradient_shap"
-    CAPTUM_INPUT_X_GRADIENT = "captum.input_x_gradient"
-    CAPTUM_GUIDED_BACKPROP = "captum.guided_backprop"
-    CAPTUM_GUIDED_GRADCAM = "captum.guided_gradcam"
-    CAPTUM_DECONVOLUTION = "captum.deconvolution"
-    CAPTUM_LIME = "captum.lime"
+    CAPTUM_SALIENCY = "explainer.captum.saliency"
+    CAPTUM_DEEPLIFT_SHAP = "explainer.captum.deeplift_shap"
+
+    # TODO: Implement the following
+    CAPTUM_DEEPLIFT = "explainer.captum.deeplift"
+    CAPTUM_GRADIENT_SHAP = "explainer.captum.gradient_shap"
+    CAPTUM_INPUT_X_GRADIENT = "explainer.captum.input_x_gradient"
+    CAPTUM_GUIDED_BACKPROP = "explainer.captum.guided_backprop"
+    CAPTUM_GUIDED_GRADCAM = "explainer.captum.guided_gradcam"
+    CAPTUM_DECONVOLUTION = "explainer.captum.deconvolution"
+    CAPTUM_LIME = "explainer.captum.lime"
 
     # https://github.com/jacobgil/pytorch-grad-cam
-    PYTORCH_GRAD_CAM = "pytorch.gradcam"
+    PYTORCH_GRAD_CAM = "explainer.pytorch.gradcam"
+    CAPTUM_INTEGRATED_GRADIENTS = "explainer.captum.integrated_gradients"
+    SHAP_DEEP_EXPLAINER = "explainer.shap.deep_explainer"
+    CAPTUM_FEATURE_ABLATION = "explainer.captum.feature_ablation"
+    CAPTUM_OCCLUSION = "explainer.captum.occlusion"
+    CAPTUM_FEATURE_PERMUTATION = "explainer.captum.feature_permutation"
+    CAPTUM_SHAPLEY_VALUE_SAMPLING = "explainer.captum.shapley_value_sampling"
+    CAPTUM_KERNEL_SHAP = "explainer.captum.kernel_shap"
+    CAPTUM_LRP = "explainer.captum.lrp"
+    CAPTUM_LAYER_CONDUCTANCE = "explainer.captum.layer_conductance"
+    CAPTUM_LAYER_ACTIVATION = "explainer.captum.layer_activation"
+    CAPTUM_LAYER_INFLUENCE = "explainer.captum.layer_influence"
+    CAPTUM_LAYER_GRADIENT_X_ACTIVATION = "explainer.captum.layer_gradient_x_activation"
+    CAPTUM_LAYER_GRADCAM = "explainer.captum.layer_gradcam"
+    CAPTUM_LAYER_DEEPLIFT = "explainer.captum.layer_deeplift"
+    CAPTUM_LAYER_DEEPLIFT_SHAP = "explainer.captum.layer_deeplift_shap"
+    CAPTUM_LAYER_GRADIENT_SHAP = "explainer.captum.layer_gradient_shap"
+    CAPTUM_LAYER_INTEGRATED_GRADIENTS = "explainer.captum.layer_integrated_gradients"
+    CAPTUM_LAYER_FEATURE_ABLATION = "explainer.captum.layer_feature_ablation"
+    CAPTUM_LAYER_FEATURE_PERMUTATION = "explainer.captum.layer_feature_permutation"
+    CAPTUM_LAYER_LRP = "explainer.captum.layer_lrp"
+    CAPTUM_NEURON_GRADIENT = "explainer.captum.neuron_gradient"
+    CAPTUM_NEURON_INTEGRATED_GRADIENTS = "explainer.captum.neuron_integrated_gradients"
+    CAPTUM_NEURON_CONDUCTANCE = "explainer.captum.neuron_conductance"
+    CAPTUM_NEURON_DEEPLIFT = "explainer.captum.neuron_deeplift"
+    CAPTUM_NEURON_DEEPLIFT_SHAP = "explainer.captum.neuron_deeplift_shap"
+    CAPTUM_NEURON_GRADIENT_SHAP = "explainer.captum.neuron_gradient_shap"
+    CAPTUM_NEURON_GUIDED_BACKPROP = "explainer.captum.neuron_guided_backprop"
+    CAPTUM_NEURON_DECONVOLUTION = "explainer.captum.neuron_deconvolution"
+    CAPTUM_NEURON_FEATURE_ABLATION = "explainer.captum.neuron_feature_ablation"
+    PYTORCH_GRAD_CAM_HIRES = "explainer.pytorch.gradcam_hires"
+    PYTORCH_GRAD_CAM_ELEMENTWISE = "explainer.pytorch.gradcam_elementwise"
+    PYTORCH_GRAD_CAM_PLUS_PLUS = "explainer.pytorch.gradcam_plus_plus"
+    PYTORCH_GRAD_CAM_X = "explainer.pytorch.gradcam_x"
+    PYTORCH_GRAD_CAM_ABLATION = "explainer.pytorch.gradcam_ablation"
+    PYTORCH_GRAD_CAM_SCORE = "explainer.pytorch.gradcam_score"
+    PYTORCH_GRAD_CAM_EIGEN = "explainer.pytorch.gradcam_eigen"
+    PYTORCH_GRAD_CAM_EIGEN_GRAD = "explainer.pytorch.gradcam_eigen_grad"
+    PYTORCH_GRAD_CAM_LAYER = "explainer.pytorch.gradcam_layer"
+    PYTORCH_GRAD_CAM_FULL = "explainer.pytorch.gradcam_full"
+    PYTORCH_GRAD_CAM_DEEP_FEATURE = "explainer.pytorch.grad_cam_deep_feature"
+    PYTORCH_GRAD_CAM_KPCA = "explainer.pytorch.grad_cam_kpca"
 
-    # TODO: Implement the following
-    CAPTUM_FEATURE_ABLATION = "captum.feature_ablation"
-    CAPTUM_OCCLUSION = "captum.occlusion"
-    CAPTUM_FEATURE_PERMUTATION = "captum.feature_permutation"
-    CAPTUM_SHAPLEY_VALUE_SAMPLING = "captum.shapley_value_sampling"
-    CAPTUM_KERNEL_SHAP = "captum.kernel_shap"
-    CAPTUM_LRP = "captum.lrp"
-    CAPTUM_LAYER_CONDUCTANCE = "captum.layer_conductance"
-    CAPTUM_LAYER_ACTIVATION = "captum.layer_activation"
-    CAPTUM_LAYER_INFLUENCE = "captum.layer_influence"
-    CAPTUM_LAYER_GRADIENT_X_ACTIVATION = "captum.layer_gradient_x_activation"
-    CAPTUM_LAYER_GRADCAM = "captum.layer_gradcam"
-    CAPTUM_LAYER_DEEPLIFT = "captum.layer_deeplift"
-    CAPTUM_LAYER_DEEPLIFT_SHAP = "captum.layer_deeplift_shap"
-    CAPTUM_LAYER_GRADIENT_SHAP = "captum.layer_gradient_shap"
-    CAPTUM_LAYER_INTEGRATED_GRADIENTS = "captum.layer_integrated_gradients"
-    CAPTUM_LAYER_FEATURE_ABLATION = "captum.layer_feature_ablation"
-    CAPTUM_LAYER_FEATURE_PERMUTATION = "captum.layer_feature_permutation"
-    CAPTUM_LAYER_LRP = "captum.layer_lrp"
-    CAPTUM_NEURON_GRADIENT = "captum.neuron_gradient"
-    CAPTUM_NEURON_INTEGRATED_GRADIENTS = "captum.neuron_integrated_gradients"
-    CAPTUM_NEURON_CONDUCTANCE = "captum.neuron_conductance"
-    CAPTUM_NEURON_DEEPLIFT = "captum.neuron_deeplift"
-    CAPTUM_NEURON_DEEPLIFT_SHAP = "captum.neuron_deeplift_shap"
-    CAPTUM_NEURON_GRADIENT_SHAP = "captum.neuron_gradient_shap"
-    CAPTUM_NEURON_GUIDED_BACKPROP = "captum.neuron_guided_backprop"
-    CAPTUM_NEURON_DECONVOLUTION = "captum.neuron_deconvolution"
-    CAPTUM_NEURON_FEATURE_ABLATION = "captum.neuron_feature_ablation"
-    PYTORCH_GRAD_CAM_HIRES = "pytorch.gradcam_hires"
-    PYTORCH_GRAD_CAM_ELEMENTWISE = "pytorch.gradcam_elementwise"
-    PYTORCH_GRAD_CAM_PLUS_PLUS = "pytorch.gradcam_plus_plus"
-    PYTORCH_GRAD_CAM_X = "pytorch.gradcam_x"
-    PYTORCH_GRAD_CAM_ABLATION = "pytorch.gradcam_ablation"
-    PYTORCH_GRAD_CAM_SCORE = "pytorch.gradcam_score"
-    PYTORCH_GRAD_CAM_EIGEN = "pytorch.gradcam_eigen"
-    PYTORCH_GRAD_CAM_EIGEN_GRAD = "pytorch.gradcam_eigen_grad"
-    PYTORCH_GRAD_CAM_LAYER = "pytorch.gradcam_layer"
-    PYTORCH_GRAD_CAM_FULL = "pytorch.gradcam_full"
-    PYTORCH_GRAD_CAM_DEEP_FEATURE = "pytorch.grad_cam_deep_feature"
-    PYTORCH_GRAD_CAM_KPCA = "pytorch.grad_cam_kpca"
+    def get_calculate_func(self):
+        match self:
+            case ExplainerMethods.SHAP_DEEP_EXPLAINER:
+                return calc_shap_deepexplainer
+            case ExplainerMethods.CAPTUM_INTEGRATED_GRADIENTS:
+                return calc_captum_integrated_gradients
+            case ExplainerMethods.CAPTUM_SALIENCY:
+                return calc_captum_saliency
+            case ExplainerMethods.CAPTUM_DEEPLIFT:
+                return calc_captum_deeplift
+            case ExplainerMethods.CAPTUM_DEEPLIFT_SHAP:
+                return calc_captum_deeplift_shap
+            case ExplainerMethods.CAPTUM_GRADIENT_SHAP:
+                return calc_captum_gradient_shap
+            case ExplainerMethods.CAPTUM_INPUT_X_GRADIENT:
+                return calc_captum_input_x_gradient
+            case ExplainerMethods.CAPTUM_GUIDED_BACKPROP:
+                return calc_captum_guided_backprop
+            case ExplainerMethods.CAPTUM_GUIDED_GRADCAM:
+                return calc_captum_guided_gradcam
+            case ExplainerMethods.CAPTUM_DECONVOLUTION:
+                return calc_captum_deconvolution
+            case ExplainerMethods.CAPTUM_LIME:
+                return calc_captum_lime
+            case ExplainerMethods.PYTORCH_GRAD_CAM:
+                return calc_pytorch_gradcam
+            case ExplainerMethods.SHAP_GRADIENT_EXPLAINER:
+                return calc_shap_gradient_exaplainer
+            case _:
+                raise ExplainerNotImplemented
 
 
+@unique
 class ExplainerMetrics(StrEnum):
     # TODO: Implement the following
-    CAPTUM_INFIDELITY = "captum.infidelity"
-    CAPTUM_SENSITIVITY = "captum.sensitivity"
-    PYTORCH_GRADCAM_ROAD = "pytorch.gradcam_road"
+    CAPTUM_INFIDELITY = "metric.captum.infidelity"
+    CAPTUM_SENSITIVITY = "metric.captum.sensitivity"
+    PYTORCH_GRADCAM_ROAD = "metric.pytorch.gradcam_road"
     # https://github.com/understandable-machine-intelligence-lab/Quantus
-    QUANTUS_FAITHFULNESS_CORRELATION = "quantus.faithfulness_correlation"
-    QUANTUS_FAITHFULNESS_ESTIMATE = "quantus.faithfulness_estimate"
-    QUANTUS_FAITHFULNESS_PIXEL_FLIPPING = "quantus.faithfulness_pixel_flipping"
+    QUANTUS_FAITHFULNESS_CORRELATION = "metric.quantus.faithfulness_correlation"
+    QUANTUS_FAITHFULNESS_ESTIMATE = "metric.quantus.faithfulness_estimate"
+    QUANTUS_FAITHFULNESS_PIXEL_FLIPPING = "metric.quantus.faithfulness_pixel_flipping"
     QUANTUS_FAITHFULNESS_REGION_PERTURBATION = (
-        "quantus.faithfulness_region_perturbation"
+        "metric.quantus.faithfulness_region_perturbation"
     )
-    QUANTUS_FAITHFULNESS_MONOTONICITY = "quantus.faithfulness_monotonicity"
+    QUANTUS_FAITHFULNESS_MONOTONICITY = "metric.quantus.faithfulness_monotonicity"
     QUANTUS_FAITHFULNESS_MONOTONICITY_CORRELATION = (
-        "quantus.faithfulness_monotonicity_correlation"
+        "metric.quantus.faithfulness_monotonicity_correlation"
     )
-    QUANTUS_FAITHFULNESS_SELECTIVITY = "quantus.faithfulness_selectivity"
-    QUANTUS_FAITHFULNESS_SENSITIVITY_N = "quantus.faithfulness_sensitivity_n"
-    QUANTUS_FAITHFULNESS_IROF = "quantus.faithfulness_irof"
-    QUANTUS_FAITHFULNESS_ROAD = "quantus.faithfulness_road"
-    QUANTUS_FAITHFULNESS_INFIDELITY = "quantus.faithfulness_infidelity"
-    QUANTUS_FAITHFULNESS_SUFFICIENCY = "quantus.faithfulness_sufficiency"
-    QUANTUS_ROBUSTNESS_CONTINUITY = "quantus.robustness_continuity"
+    QUANTUS_FAITHFULNESS_SELECTIVITY = "metric.quantus.faithfulness_selectivity"
+    QUANTUS_FAITHFULNESS_SENSITIVITY_N = "metric.quantus.faithfulness_sensitivity_n"
+    QUANTUS_FAITHFULNESS_IROF = "metric.quantus.faithfulness_irof"
+    QUANTUS_FAITHFULNESS_ROAD = "metric.quantus.faithfulness_road"
+    QUANTUS_FAITHFULNESS_INFIDELITY = "metric.quantus.faithfulness_infidelity"
+    QUANTUS_FAITHFULNESS_SUFFICIENCY = "metric.quantus.faithfulness_sufficiency"
+    QUANTUS_ROBUSTNESS_CONTINUITY = "metric.quantus.robustness_continuity"
     QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE = (
-        "quantus.robustness_local_lipschitz_estimate"
+        "metric.quantus.robustness_local_lipschitz_estimate"
     )
-    QUANTUS_ROBUSTNESS_MAX_SENSITIVITY = "quantus.robustness_max_sensitivity"
-    QUANTUS_ROBUSTNESS_AVG_SENSITIVITY = "quantus.robustness_avg_sensitivity"
-    QUANTUS_ROBUSTNESS_CONSISTENCY = "quantus.robustness_consistency"
+    QUANTUS_ROBUSTNESS_MAX_SENSITIVITY = "metric.quantus.robustness_max_sensitivity"
+    QUANTUS_ROBUSTNESS_AVG_SENSITIVITY = "metric.quantus.robustness_avg_sensitivity"
+    QUANTUS_ROBUSTNESS_CONSISTENCY = "metric.quantus.robustness_consistency"
     QUANTUS_ROBUSTNESS_RELATIVE_INPUT_STABILITY = (
-        "quantus.robustness_relative_input_stability"
+        "metric.quantus.robustness_relative_input_stability"
     )
     QUANTUS_ROBUSTNESS_RELATIVE_OUTPUT_STABILITY = (
-        "quantus.robustness_relative_output_stability"
+        "metric.quantus.robustness_relative_output_stability"
     )
     QUANTUS_ROBUSTNESS_RELATIVE_REPRESENTATION_STABILITY = (
-        "quantus.robustness_relative_representation_stability"
+        "metric.quantus.robustness_relative_representation_stability"
     )
-    QUANTUS_LOCALISATION_POINTING_GAME = "quantus.localisation_pointing_game"
-    QUANTUS_LOCALISATION_TOP_K_INTERSECTION = "quantus.localisation_top_k_intersection"
+    QUANTUS_LOCALISATION_POINTING_GAME = "metric.quantus.localisation_pointing_game"
+    QUANTUS_LOCALISATION_TOP_K_INTERSECTION = (
+        "metric.quantus.localisation_top_k_intersection"
+    )
     QUANTUS_LOCALISATION_RELEVANCE_MASS_ACCURACY = (
-        "quantus.localisation_relevance_mass_accuracy"
+        "metric.quantus.localisation_relevance_mass_accuracy"
     )
     QUANTUS_LOCALISATION_RELEVANCE_RANK_ACCURACY = (
-        "quantus.localisation_relevance_rank_accuracy"
+        "metric.quantus.localisation_relevance_rank_accuracy"
     )
-    QUANTUS_LOCALISATION_ATTRIBUTION = "quantus.localisation_attribution"
-    QUANTUS_LOCALISATION_AUC = "quantus.localisation_auc"
-    QUANTUS_LOCALISATION_FOCUS = "quantus.localisation_focus"
-    QUANTUS_COMPLEXITY_SPARSENESS = "quantus.complexity_sparseness"
-    QUANTUS_COMPLEXITY_EFFECTIVE = "quantus.complexity_effective"
-    QUANTUS_RANDOMISATION_MPRT = "quantus.randomisation_mprt"
-    QUANTUS_RANDOMISATION_SMOOTH_MPRT = "quantus.randomisation_smooth_mprt"
-    QUANTUS_RANDOMISATION_EFFICIENT_MPRT = "quantus.randomisation_efficient_mprt"
-    QUANTUS_RANDOMISATION_RANDOM_LOGIT = "quantus.randomisation_random_logit"
-    QUANTUS_AXIOMATIC_COMPLETENESS = "quantus.axiomatic_completeness"
-    QUANTUS_AXIOMATIC_NON_SENSITIVITY = "quantus.axiomatic_non_sensitivity"
-    QUANTUS_AXIOMATIC_INPUT_INVARIANCE = "quantus.axiomatic_input_invariance"
+    QUANTUS_LOCALISATION_ATTRIBUTION = "metric.quantus.localisation_attribution"
+    QUANTUS_LOCALISATION_AUC = "metric.quantus.localisation_auc"
+    QUANTUS_LOCALISATION_FOCUS = "metric.quantus.localisation_focus"
+    QUANTUS_COMPLEXITY_SPARSENESS = "metric.quantus.complexity_sparseness"
+    QUANTUS_COMPLEXITY_EFFECTIVE = "metric.quantus.complexity_effective"
+    QUANTUS_RANDOMISATION_MPRT = "metric.quantus.randomisation_mprt"
+    QUANTUS_RANDOMISATION_SMOOTH_MPRT = "metric.quantus.randomisation_smooth_mprt"
+    QUANTUS_RANDOMISATION_EFFICIENT_MPRT = "metric.quantus.randomisation_efficient_mprt"
+    QUANTUS_RANDOMISATION_RANDOM_LOGIT = "metric.quantus.randomisation_random_logit"
+    QUANTUS_AXIOMATIC_COMPLETENESS = "metric.quantus.axiomatic_completeness"
+    QUANTUS_AXIOMATIC_NON_SENSITIVITY = "metric.quantus.axiomatic_non_sensitivity"
+    QUANTUS_AXIOMATIC_INPUT_INVARIANCE = "metric.quantus.axiomatic_input_invariance"
 
 
+@unique
 class ExplainerAttacks(StrEnum):
     # TODO: Implement the following
-    CAPTUM_FGSM = "captum.fgsm"
-    CAPTUM_PGD = "captum.pgd"
-    CAPTUM_MIN_PARAM_PERTURBATION = "captum.min_param_perturbation"
-
-
-class Explanation(NamedTuple):
-    attribution: np.ndarray
-    test_images: np.ndarray
-    attribution_predictions: np.ndarray
-
-
-# Wrapper functions
-
-
-def timeit(func):
-    """Measures function execution time and logs as INFO."""
-
-    def wrapper(*args, **kwargs):
-        start = time.perf_counter()
-        result = func(*args, **kwargs)
-        end = time.perf_counter()
-        elapsed = end - start
-        log(INFO, f"Time taken: {elapsed:.6f} seconds")
-        return result
-
-    return wrapper
-
-
-def free_cuda(func):
-    """Frees cuda cache after function execution"""
-
-    def wrapper(*args, **kwargs):
-        result = func(*args, **kwargs)
-        torch.cuda.empty_cache()
-        return result
-
-    return wrapper
-
-
-def cleanup():
-    gc.collect()
-    torch.cuda.empty_cache()
+    CAPTUM_FGSM = "attack.captum.fgsm"
+    CAPTUM_PGD = "attack.captum.pgd"
+    CAPTUM_MIN_PARAM_PERTURBATION = "attack.captum.min_param_perturbation"
