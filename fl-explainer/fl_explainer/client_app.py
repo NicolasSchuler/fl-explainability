@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import List
 
 import numpy as np
+import quantus
 import torch
 from flwr.client import Client, ClientApp
 from flwr.common import (
@@ -20,9 +21,10 @@ from flwr.common import (
 )
 from flwr.common.logger import log
 
-from fl_explainer.common import ExplainerMethods
+from fl_explainer.common import ExplainerMethods, ExplainerMetrics
 from fl_explainer.constants import RESULT_PATH
 from fl_explainer.explainer import Explainer
+from fl_explainer.metrics import Metric
 from fl_explainer.models import get_model
 from fl_explainer.task import (
     get_weights,
@@ -42,6 +44,8 @@ class FlowerClient(Client):
         context: Context,
         net,
         explainer_methods: List[ExplainerMethods],
+        explainer_metrics: List[ExplainerMetrics],
+        explainer_metrics_kwargs,
     ):
         self.device: torch.device = torch.device(
             "cuda:0" if torch.cuda.is_available() else "cpu"
@@ -60,6 +64,8 @@ class FlowerClient(Client):
         )
         self.net.to(self.device)
         self.explainer_methods = explainer_methods
+        self.explainer_metrics = explainer_metrics
+        self.explainer_metrics_kwargs = explainer_metrics_kwargs
 
     def fit(self, ins: FitIns):
         log(INFO, f"[Client {self.partition_id}] fit, config: {ins.config}")
@@ -118,6 +124,19 @@ class FlowerClient(Client):
                 explainer = Explainer.create_explainer(method)
                 explanation = explainer.explain(self.net, valloader, self.device)
                 explanation.save(explanation_path, True)
+
+                # Explainer metrics
+                if self.explainer_metrics:
+                    for metric in self.explainer_metrics:
+                        log(
+                            INFO,
+                            f"[Client: {self.partition_id}] metric={metric}, in Round {server_round}",
+                        )
+                        metrics_kwargs = self.explainer_metrics_kwargs.pop(metric, {})
+                        metric_instance = Metric(self.net, self.device, explainer)
+                        print(
+                            metric_instance.score(metric, valloader, **metrics_kwargs)
+                        )
                 cleanup()
 
         val_labels, val_predictions = test_validation_prediction(
@@ -169,7 +188,7 @@ def client_fn(context: Context):
         # ExplainerMethods.CAPTUM_SALIENCY,
         # ExplainerMethods.CAPTUM_DEEPLIFT_SHAP,
         # ExplainerMethods.CAPTUM_GRADIENT_SHAP,
-        # ExplainerMethods.SHAP_GRADIENT_EXPLAINER,
+        ExplainerMethods.SHAP_GRADIENT_EXPLAINER,
         # ExplainerMethods.PYTORCH_GRAD_CAM,
         # ExplainerMethods.PYTORCH_GRAD_CAM_ELEMENTWISE
         # ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS
@@ -187,7 +206,36 @@ def client_fn(context: Context):
         # ExplainerMethods.CAPTUM_GUIDED_GRADCAM,
         # ExplainerMethods.CAPTUM_LRP,
     ]
-    return FlowerClient(context, net, explainer_methods).to_client()
+    explainer_metrics = [ExplainerMetrics.QUANTUS_ROBUSTNESS_MAX_SENSITIVITY]
+    explainer_metrics_kwargs = {
+        ExplainerMetrics.QUANTUS_FAITHFULNESS_SUFFICIENCY: {
+            "threshold": 0.6,
+            "return_aggregate": False,
+        },
+        ExplainerMetrics.QUANTUS_FAITHFULNESS_INFIDELITY: {
+            "perturb_baseline": "uniform",
+            "perturb_func": quantus.perturb_func.baseline_replacement_by_indices,
+            "n_perturb_samples": 5,
+            "perturb_patch_sizes": [56],
+        },
+        ExplainerMetrics.QUANTUS_FAITHFULNESS_SELECTIVITY: {
+            "patch_size": 8,
+            "perturb_baseline": "black",
+        },
+        ExplainerMetrics.QUANTUS_COMPLEXITY_SPARSENESS: {},
+        ExplainerMetrics.QUANTUS_COMPLEXITY_EFFECTIVE: {},
+        ExplainerMetrics.QUANTUS_ROBUSTNESS_MAX_SENSITIVITY: {
+            "nr_samples": 10,
+            "lower_bound": 0.2,
+            "norm_numerator": quantus.norm_func.fro_norm,
+            "norm_denominator": quantus.norm_func.fro_norm,
+            "perturb_func": quantus.perturb_func.uniform_noise,
+            "similarity_func": quantus.similarity_func.difference,
+        },
+    }
+    return FlowerClient(
+        context, net, explainer_methods, explainer_metrics, explainer_metrics_kwargs
+    ).to_client()
 
 
 # Flower ClientApp

@@ -72,12 +72,27 @@ def calc_shap_deepexplainer(net, loader, device):
 
 
 @timeit
-def calc_shap_gradient_exaplainer(net, loader, device) -> AttributionExplanation:
+def calc_shap_gradient_exaplainer(
+    net,
+    loader,
+    device,
+    x_batch=None,
+    y_batch=None,
+    background_images=None,
+    background_labels=None,
+) -> AttributionExplanation:
     net.zero_grad()
-    test_images = _generate_test_images(loader).to(device)
-    e = shap.GradientExplainer(
-        net, _generate_background_images(loader).to(device), batch_size=50
-    )
+    if loader is None:
+        assert all(
+            v is not None
+            for v in [x_batch, y_batch, background_images, background_labels]
+        )
+        test_images = x_batch.to(device)
+        background_images = background_images.to(device)
+    else:
+        test_images = _generate_test_images(loader).to(device)
+        background_images = _generate_background_images(loader).to(device)
+    e = shap.GradientExplainer(net, background_images, batch_size=50)
     shap_values = e.shap_values(test_images)
     predictions = net(test_images).detach().cpu().numpy()
     attribution = np.transpose(shap_values, (4, 0, 2, 3, 1))

@@ -12,3 +12,7 @@ class DirectoryNotFoundError(Exception):
 
 class ExplainerUnsupported(Exception):
     pass
+
+
+class MetricNotImplemented(Exception):
+    pass

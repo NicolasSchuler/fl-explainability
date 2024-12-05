@@ -8,7 +8,7 @@ from fl_explainer.explanation import Explanation
 
 class Explainer(ABC):
     @abstractmethod
-    def explain(self, net, data, device: torch.device) -> Explanation:
+    def explain(self, net, loader, device: torch.device) -> Explanation:
         pass
 
     @staticmethod
@@ -20,5 +20,18 @@ class Explainer(ABC):
 
             def explain(self, net, loader, device: torch.device) -> Explanation:
                 return self.explain(net, loader, device)
+
+            def explain_with_input(
+                self,
+                net,
+                device: torch.device,
+                x_batch,
+                y_batch,
+                x_background,
+                y_background,
+            ) -> Explanation:
+                return self.explain(
+                    net, None, device, x_batch, y_batch, x_background, y_background
+                )
 
         return ConcreteExplainer(method, method_kwargs)

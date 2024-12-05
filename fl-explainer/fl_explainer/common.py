@@ -151,6 +151,10 @@ class ExplainerMethods(StrEnum):
 
 @unique
 class ExplainerMetrics(StrEnum):
+    QUANTUS_FAITHFULNESS_SUFFICIENCY = "metric.quantus.faithfulness_sufficiency"
+    QUANTUS_COMPLEXITY_EFFECTIVE = "metric.quantus.complexity_effective"
+    QUANTUS_ROBUSTNESS_MAX_SENSITIVITY = "metric.quantus.robustness_max_sensitivity"
+
     # TODO: Implement the following
     CAPTUM_INFIDELITY = "metric.captum.infidelity"
     CAPTUM_SENSITIVITY = "metric.captum.sensitivity"
@@ -171,12 +175,10 @@ class ExplainerMetrics(StrEnum):
     QUANTUS_FAITHFULNESS_IROF = "metric.quantus.faithfulness_irof"
     QUANTUS_FAITHFULNESS_ROAD = "metric.quantus.faithfulness_road"
     QUANTUS_FAITHFULNESS_INFIDELITY = "metric.quantus.faithfulness_infidelity"
-    QUANTUS_FAITHFULNESS_SUFFICIENCY = "metric.quantus.faithfulness_sufficiency"
     QUANTUS_ROBUSTNESS_CONTINUITY = "metric.quantus.robustness_continuity"
     QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE = (
         "metric.quantus.robustness_local_lipschitz_estimate"
     )
-    QUANTUS_ROBUSTNESS_MAX_SENSITIVITY = "metric.quantus.robustness_max_sensitivity"
     QUANTUS_ROBUSTNESS_AVG_SENSITIVITY = "metric.quantus.robustness_avg_sensitivity"
     QUANTUS_ROBUSTNESS_CONSISTENCY = "metric.quantus.robustness_consistency"
     QUANTUS_ROBUSTNESS_RELATIVE_INPUT_STABILITY = (
@@ -202,7 +204,6 @@ class ExplainerMetrics(StrEnum):
     QUANTUS_LOCALISATION_AUC = "metric.quantus.localisation_auc"
     QUANTUS_LOCALISATION_FOCUS = "metric.quantus.localisation_focus"
     QUANTUS_COMPLEXITY_SPARSENESS = "metric.quantus.complexity_sparseness"
-    QUANTUS_COMPLEXITY_EFFECTIVE = "metric.quantus.complexity_effective"
     QUANTUS_RANDOMISATION_MPRT = "metric.quantus.randomisation_mprt"
     QUANTUS_RANDOMISATION_SMOOTH_MPRT = "metric.quantus.randomisation_smooth_mprt"
     QUANTUS_RANDOMISATION_EFFICIENT_MPRT = "metric.quantus.randomisation_efficient_mprt"
