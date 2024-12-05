@@ -1,17 +1,41 @@
 import random
+import warnings
 
 import numpy as np
 import shap
 import torch
-from captum.attr import DeepLiftShap, Saliency
+from captum.attr import (
+    LRP,
+    Deconvolution,
+    DeepLift,
+    DeepLiftShap,
+    GradientShap,
+    GuidedBackprop,
+    GuidedGradCam,
+    InputXGradient,
+    IntegratedGradients,
+    Saliency,
+)
+from pytorch_grad_cam import (
+    KPCA_CAM,
+    AblationCAM,
+    EigenCAM,
+    EigenGradCAM,
+    FullGrad,
+    GradCAM,
+    GradCAMElementWise,
+    GradCAMPlusPlus,
+    HiResCAM,
+    LayerCAM,
+    ScoreCAM,
+    XGradCAM,
+)
+from pytorch_grad_cam.utils.model_targets import ClassifierOutputTarget
 
 from fl_explainer.constants import BACKGROUND_SIZE
 from fl_explainer.explanation import AttributionExplanation
 from fl_explainer.task import cifar10_classes, pytorch_transforms
-
-
-def calc_shap_deepexplainer(net, loader, device):
-    pass
+from fl_explainer.utils import timeit
 
 
 def _generate_test_images(loader) -> torch.Tensor:
@@ -41,7 +65,14 @@ def _generate_background_images(loader) -> torch.Tensor:
     )
 
 
-def calc_shap_gradient_exaplainer(net, loader, device):
+# SHAP Library
+def calc_shap_deepexplainer(net, loader, device):
+    warnings.warn("deprecated", DeprecationWarning)
+    exit()
+
+
+@timeit
+def calc_shap_gradient_exaplainer(net, loader, device) -> AttributionExplanation:
     net.zero_grad()
     test_images = _generate_test_images(loader).to(device)
     e = shap.GradientExplainer(
@@ -59,11 +90,13 @@ def calc_shap_gradient_exaplainer(net, loader, device):
     )
 
 
-def calc_captum_integrated_gradients(net, loader, device):
-    pass
+# CAPTUM Library
+def calc_captum_integrated_gradients(net, loader, device) -> AttributionExplanation:
+    return _calc_captum_no_baseline(net, loader, device, IntegratedGradients)
 
 
-def calc_captum_saliency(net, loader, device):
+@timeit
+def calc_captum_saliency(net, loader, device) -> AttributionExplanation:
     net.zero_grad()
     saliency = Saliency(net)
     test_images = _generate_test_images(loader).to(device)
@@ -84,15 +117,44 @@ def calc_captum_saliency(net, loader, device):
     )
 
 
-def calc_captum_deeplift(net, loader, device):
-    pass
+def calc_captum_deeplift(net, loader, device) -> AttributionExplanation:
+    return _calc_captum_no_baseline(net, loader, device, DeepLift)
 
 
-def calc_captum_deeplift_shap(net, loader, device):
+@timeit
+def _calc_captum_no_baseline(net, loader, device, method) -> AttributionExplanation:
     net.zero_grad()
-    deeplift_shap = DeepLiftShap(net)
+    deeplift_shap = method(net)
     test_images = _generate_test_images(loader).to(device)
-    background_images = _generate_test_images(loader).to(device)
+    targets = torch.LongTensor(range(len(cifar10_classes))).to(device)
+    # Baselines is black image see original paper
+    attribution = (
+        (deeplift_shap.attribute(inputs=test_images, target=targets))
+        .detach()
+        .cpu()
+        .numpy()
+    )
+    predictions = net(test_images).detach().cpu().numpy()
+    test_images_formatted = np.swapaxes(
+        np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2
+    )
+    attribution = np.swapaxes(np.swapaxes(attribution, 1, -1), 1, 2)
+
+    return AttributionExplanation(
+        attribution, (test_images_formatted * 0.5 + 0.5), predictions
+    )
+
+
+def calc_captum_deeplift_shap(net, loader, device) -> AttributionExplanation:
+    return _calc_captum(net, loader, device, DeepLiftShap)
+
+
+@timeit
+def _calc_captum(net, loader, device, method) -> AttributionExplanation:
+    net.zero_grad()
+    deeplift_shap = method(net)
+    test_images = _generate_test_images(loader).to(device)
+    background_images = _generate_background_images(loader).to(device)
     targets = torch.LongTensor(range(len(cifar10_classes))).to(device)
     # Baselines is black image see original paper
     attribution = (
@@ -116,29 +178,138 @@ def calc_captum_deeplift_shap(net, loader, device):
     )
 
 
-def calc_captum_gradient_shap(net, loader, device):
-    pass
+def calc_captum_gradient_shap(net, loader, device) -> AttributionExplanation:
+    return _calc_captum(net, loader, device, GradientShap)
 
 
-def calc_captum_input_x_gradient(net, loader, device):
-    pass
+def calc_captum_input_x_gradient(net, loader, device) -> AttributionExplanation:
+    return _calc_captum_no_baseline(net, loader, device, InputXGradient)
 
 
-def calc_captum_guided_backprop(net, loader, device):
-    pass
+def calc_captum_guided_backprop(net, loader, device) -> AttributionExplanation:
+    return _calc_captum_no_baseline(net, loader, device, GuidedBackprop)
 
 
-def calc_captum_guided_gradcam(net, loader, device):
-    pass
+@timeit
+def calc_captum_guided_gradcam(net, loader, device) -> AttributionExplanation:
+    net.zero_grad()
+    cap = GuidedGradCam(net, layer=net.features[0][0])
+    test_images = _generate_test_images(loader).to(device)
+    targets = torch.LongTensor(range(len(cifar10_classes))).to(device)
+    # Baselines is black image see original paper
+    attribution = (
+        (cap.attribute(inputs=test_images, target=targets)).detach().cpu().numpy()
+    )
+    predictions = net(test_images).detach().cpu().numpy()
+    test_images_formatted = np.swapaxes(
+        np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2
+    )
+    attribution = np.swapaxes(np.swapaxes(attribution, 1, -1), 1, 2)
+
+    return AttributionExplanation(
+        attribution, (test_images_formatted * 0.5 + 0.5), predictions
+    )
 
 
-def calc_captum_deconvolution(net, loader, device):
-    pass
+def calc_captum_deconvolution(net, loader, device) -> AttributionExplanation:
+    return _calc_captum_no_baseline(net, loader, device, Deconvolution)
 
 
-def calc_captum_lime(net, loader, device):
-    pass
+def calc_captum_lrp(net, loader, device) -> AttributionExplanation:
+    return _calc_captum_no_baseline(net, loader, device, LRP)
 
 
-def calc_pytorch_gradcam(net, loader, device):
-    pass
+def calc_pytorch_gradcam(net, loader, device) -> AttributionExplanation:
+    return _calc_pytorch_gradcam(net, loader, device, GradCAM)
+
+
+def calc_pytorch_hirescam(net, loader, device) -> AttributionExplanation:
+    return _calc_pytorch_gradcam(net, loader, device, HiResCAM)
+
+
+def calc_pytorch_gradcam_elementwise(net, loader, device) -> AttributionExplanation:
+    return _calc_pytorch_gradcam(net, loader, device, GradCAMElementWise)
+
+
+def calc_pytorch_gradcam_plusplus(net, loader, device) -> AttributionExplanation:
+    return _calc_pytorch_gradcam(net, loader, device, GradCAMPlusPlus)
+
+
+def calc_pytorch_gradcam_x(net, loader, device) -> AttributionExplanation:
+    return _calc_pytorch_gradcam(net, loader, device, XGradCAM)
+
+
+def calc_pytorch_gradcam_ablation(net, loader, device) -> AttributionExplanation:
+    return _calc_pytorch_gradcam(net, loader, device, AblationCAM)
+
+
+def calc_pytorch_gradcam_score(net, loader, device) -> AttributionExplanation:
+    return _calc_pytorch_gradcam(net, loader, device, ScoreCAM)
+
+
+def calc_pytorch_gradcam_eigen(net, loader, device) -> AttributionExplanation:
+    return _calc_pytorch_gradcam(net, loader, device, EigenCAM)
+
+
+def calc_pytorch_gradcam_eigen_grad(net, loader, device) -> AttributionExplanation:
+    return _calc_pytorch_gradcam(net, loader, device, EigenGradCAM)
+
+
+def calc_pytorch_gradcam_layer(net, loader, device) -> AttributionExplanation:
+    return _calc_pytorch_gradcam(net, loader, device, LayerCAM)
+
+
+@timeit
+def calc_pytorch_gradcam_full(net, loader, device) -> AttributionExplanation:
+    net.zero_grad()
+    test_images = _generate_test_images(loader).to(device)
+    predictions = None
+
+    with FullGrad(model=net, target_layers=[]) as cam:
+        targets = [ClassifierOutputTarget(i) for i in range(len(cifar10_classes))]
+        attribution = cam(
+            test_images, targets=targets, aug_smooth=True, eigen_smooth=True
+        )
+        predictions = cam.outputs
+
+    test_images_formatted = np.swapaxes(np.swapaxes(test_images, 1, -1), 1, 2)
+
+    return AttributionExplanation(
+        attribution,
+        (test_images_formatted.detach().cpu() * 0.5 + 0.5),  # pyright: ignore
+        predictions.detach().cpu().numpy(),
+    )
+
+
+@timeit
+def calc_pytorch_gradcam_deep(net, loader, device):
+    warnings.warn("deprecated", DeprecationWarning)
+    exit()
+
+
+@timeit
+def calc_pytorch_gradcam_kpca(net, loader, device) -> AttributionExplanation:
+    return _calc_pytorch_gradcam(net, loader, device, KPCA_CAM)
+
+
+@timeit
+def _calc_pytorch_gradcam(net, loader, device, method) -> AttributionExplanation:
+    net.zero_grad()
+    target_layers = [net.features[0][0]]
+    test_images = _generate_test_images(loader).to(device)
+    predictions = None
+
+    with method(model=net, target_layers=target_layers) as cam:
+        targets = [ClassifierOutputTarget(i) for i in range(len(cifar10_classes))]
+        attribution = cam(
+            test_images, targets=targets, aug_smooth=True, eigen_smooth=True
+        )
+        predictions = cam.outputs
+
+    test_images_formatted = np.swapaxes(np.swapaxes(test_images, 1, -1), 1, 2)
+
+    return AttributionExplanation(
+        attribution,
+        (test_images_formatted.detach().cpu() * 0.5 + 0.5),  # pyright: ignore
+        predictions.detach().cpu().numpy(),
+    )

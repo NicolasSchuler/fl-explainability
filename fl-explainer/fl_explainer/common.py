@@ -1,6 +1,6 @@
 from enum import StrEnum, unique
 
-from fl_explainer.exceptions import ExplainerNotImplemented
+from fl_explainer.exceptions import ExplainerNotImplemented, ExplainerUnsupported
 from fl_explainer.methods import (
     calc_captum_deconvolution,
     calc_captum_deeplift,
@@ -10,10 +10,19 @@ from fl_explainer.methods import (
     calc_captum_guided_gradcam,
     calc_captum_input_x_gradient,
     calc_captum_integrated_gradients,
-    calc_captum_lime,
     calc_captum_saliency,
     calc_pytorch_gradcam,
-    calc_shap_deepexplainer,
+    calc_pytorch_gradcam_ablation,
+    calc_pytorch_gradcam_eigen,
+    calc_pytorch_gradcam_eigen_grad,
+    calc_pytorch_gradcam_elementwise,
+    calc_pytorch_gradcam_full,
+    calc_pytorch_gradcam_kpca,
+    calc_pytorch_gradcam_layer,
+    calc_pytorch_gradcam_plusplus,
+    calc_pytorch_gradcam_score,
+    calc_pytorch_gradcam_x,
+    calc_pytorch_hirescam,
     calc_shap_gradient_exaplainer,
 )
 
@@ -22,30 +31,36 @@ from fl_explainer.methods import (
 class ExplainerMethods(StrEnum):
     # https://github.com/shap/shap
     SHAP_GRADIENT_EXPLAINER = "explainer.shap.gradient_explainer"
-
     # https://github.com/pytorch/captum
     CAPTUM_SALIENCY = "explainer.captum.saliency"
     CAPTUM_DEEPLIFT_SHAP = "explainer.captum.deeplift_shap"
-
-    # TODO: Implement the following
     CAPTUM_DEEPLIFT = "explainer.captum.deeplift"
     CAPTUM_GRADIENT_SHAP = "explainer.captum.gradient_shap"
-    CAPTUM_INPUT_X_GRADIENT = "explainer.captum.input_x_gradient"
     CAPTUM_GUIDED_BACKPROP = "explainer.captum.guided_backprop"
-    CAPTUM_GUIDED_GRADCAM = "explainer.captum.guided_gradcam"
+    CAPTUM_INPUT_X_GRADIENT = "explainer.captum.input_x_gradient"
     CAPTUM_DECONVOLUTION = "explainer.captum.deconvolution"
-    CAPTUM_LIME = "explainer.captum.lime"
-
+    CAPTUM_INTEGRATED_GRADIENTS = "explainer.captum.integrated_gradients"
+    CAPTUM_GUIDED_GRADCAM = "explainer.captum.guided_gradcam"
     # https://github.com/jacobgil/pytorch-grad-cam
     PYTORCH_GRAD_CAM = "explainer.pytorch.gradcam"
-    CAPTUM_INTEGRATED_GRADIENTS = "explainer.captum.integrated_gradients"
-    SHAP_DEEP_EXPLAINER = "explainer.shap.deep_explainer"
+    PYTORCH_GRAD_CAM_HIRES = "explainer.pytorch.gradcam_hires"
+    PYTORCH_GRAD_CAM_ELEMENTWISE = "explainer.pytorch.gradcam_elementwise"
+    PYTORCH_GRAD_CAM_PLUS_PLUS = "explainer.pytorch.gradcam_plus_plus"
+    PYTORCH_GRAD_CAM_X = "explainer.pytorch.gradcam_x"
+    PYTORCH_GRAD_CAM_ABLATION = "explainer.pytorch.gradcam_ablation"
+    PYTORCH_GRAD_CAM_SCORE = "explainer.pytorch.gradcam_score"
+    PYTORCH_GRAD_CAM_EIGEN = "explainer.pytorch.gradcam_eigen"
+    PYTORCH_GRAD_CAM_EIGEN_GRAD = "explainer.pytorch.gradcam_eigen_grad"
+    PYTORCH_GRAD_CAM_LAYER = "explainer.pytorch.gradcam_layer"
+    PYTORCH_GRAD_CAM_FULL = "explainer.pytorch.gradcam_full"
+    PYTORCH_GRAD_CAM_KPCA = "explainer.pytorch.grad_cam_kpca"
+
+    # TODO: Implement the following
     CAPTUM_FEATURE_ABLATION = "explainer.captum.feature_ablation"
     CAPTUM_OCCLUSION = "explainer.captum.occlusion"
     CAPTUM_FEATURE_PERMUTATION = "explainer.captum.feature_permutation"
     CAPTUM_SHAPLEY_VALUE_SAMPLING = "explainer.captum.shapley_value_sampling"
     CAPTUM_KERNEL_SHAP = "explainer.captum.kernel_shap"
-    CAPTUM_LRP = "explainer.captum.lrp"
     CAPTUM_LAYER_CONDUCTANCE = "explainer.captum.layer_conductance"
     CAPTUM_LAYER_ACTIVATION = "explainer.captum.layer_activation"
     CAPTUM_LAYER_INFLUENCE = "explainer.captum.layer_influence"
@@ -67,23 +82,19 @@ class ExplainerMethods(StrEnum):
     CAPTUM_NEURON_GUIDED_BACKPROP = "explainer.captum.neuron_guided_backprop"
     CAPTUM_NEURON_DECONVOLUTION = "explainer.captum.neuron_deconvolution"
     CAPTUM_NEURON_FEATURE_ABLATION = "explainer.captum.neuron_feature_ablation"
-    PYTORCH_GRAD_CAM_HIRES = "explainer.pytorch.gradcam_hires"
-    PYTORCH_GRAD_CAM_ELEMENTWISE = "explainer.pytorch.gradcam_elementwise"
-    PYTORCH_GRAD_CAM_PLUS_PLUS = "explainer.pytorch.gradcam_plus_plus"
-    PYTORCH_GRAD_CAM_X = "explainer.pytorch.gradcam_x"
-    PYTORCH_GRAD_CAM_ABLATION = "explainer.pytorch.gradcam_ablation"
-    PYTORCH_GRAD_CAM_SCORE = "explainer.pytorch.gradcam_score"
-    PYTORCH_GRAD_CAM_EIGEN = "explainer.pytorch.gradcam_eigen"
-    PYTORCH_GRAD_CAM_EIGEN_GRAD = "explainer.pytorch.gradcam_eigen_grad"
-    PYTORCH_GRAD_CAM_LAYER = "explainer.pytorch.gradcam_layer"
-    PYTORCH_GRAD_CAM_FULL = "explainer.pytorch.gradcam_full"
+
+    # Unsupported for now
+    SHAP_DEEP_EXPLAINER = (
+        "explainer.shap.deep_explainer"  # https://github.com/shap/shap/issues/3466
+    )
     PYTORCH_GRAD_CAM_DEEP_FEATURE = "explainer.pytorch.grad_cam_deep_feature"
-    PYTORCH_GRAD_CAM_KPCA = "explainer.pytorch.grad_cam_kpca"
+    CAPTUM_LIME = "explainer.captum.lime"  # Needs Segmentation
+    CAPTUM_LRP = "explainer.captum.lrp"  # Does not support SiLU Function
 
     def get_calculate_func(self):
         match self:
             case ExplainerMethods.SHAP_DEEP_EXPLAINER:
-                return calc_shap_deepexplainer
+                raise ExplainerUnsupported
             case ExplainerMethods.CAPTUM_INTEGRATED_GRADIENTS:
                 return calc_captum_integrated_gradients
             case ExplainerMethods.CAPTUM_SALIENCY:
@@ -102,10 +113,36 @@ class ExplainerMethods(StrEnum):
                 return calc_captum_guided_gradcam
             case ExplainerMethods.CAPTUM_DECONVOLUTION:
                 return calc_captum_deconvolution
+            case ExplainerMethods.CAPTUM_LRP:
+                raise ExplainerUnsupported
             case ExplainerMethods.CAPTUM_LIME:
-                return calc_captum_lime
+                raise ExplainerUnsupported
             case ExplainerMethods.PYTORCH_GRAD_CAM:
                 return calc_pytorch_gradcam
+            case ExplainerMethods.PYTORCH_GRAD_CAM_HIRES:
+                return calc_pytorch_hirescam
+            case ExplainerMethods.PYTORCH_GRAD_CAM_ELEMENTWISE:
+                return calc_pytorch_gradcam_elementwise
+            case ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS:
+                return calc_pytorch_gradcam_plusplus
+            case ExplainerMethods.PYTORCH_GRAD_CAM_X:
+                return calc_pytorch_gradcam_x
+            case ExplainerMethods.PYTORCH_GRAD_CAM_ABLATION:
+                return calc_pytorch_gradcam_ablation
+            case ExplainerMethods.PYTORCH_GRAD_CAM_SCORE:
+                return calc_pytorch_gradcam_score
+            case ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN:
+                return calc_pytorch_gradcam_eigen
+            case ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN_GRAD:
+                return calc_pytorch_gradcam_eigen_grad
+            case ExplainerMethods.PYTORCH_GRAD_CAM_LAYER:
+                return calc_pytorch_gradcam_layer
+            case ExplainerMethods.PYTORCH_GRAD_CAM_FULL:
+                return calc_pytorch_gradcam_full
+            case ExplainerMethods.PYTORCH_GRAD_CAM_DEEP_FEATURE:
+                raise ExplainerUnsupported
+            case ExplainerMethods.PYTORCH_GRAD_CAM_KPCA:
+                return calc_pytorch_gradcam_kpca
             case ExplainerMethods.SHAP_GRADIENT_EXPLAINER:
                 return calc_shap_gradient_exaplainer
             case _:

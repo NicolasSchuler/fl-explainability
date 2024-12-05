@@ -50,8 +50,11 @@ class FlowerClient(Client):
         self.net = net
         self.partition_id = int(context.node_config["partition-id"])
         self.num_partitions = int(context.node_config["num-partitions"])
+
         self.local_epochs = int(context.run_config["local-epochs"])
         self.batch_size = int(context.run_config["batch-size"])
+        self.store_model = bool(context.run_config["save-client-model"])
+
         self.trainloader, self.valloader = load_data(
             self.partition_id, self.num_partitions, self.batch_size
         )
@@ -85,7 +88,8 @@ class FlowerClient(Client):
         log(INFO, f"[Client {self.partition_id}] evaluate, config: {ins.config}")
         server_round = int(ins.config["server_round"])
         model_path = Path(
-            RESULT_PATH / f"model.client.{self.partition_id}.{server_round}.pth"
+            RESULT_PATH
+            / f"local.client.{self.partition_id}.round.{server_round}.model.pth"
         )
         # Deserialize parameters to NumPy ndarray's
         parameters_original = ins.parameters
@@ -113,23 +117,28 @@ class FlowerClient(Client):
                 )
                 explainer = Explainer.create_explainer(method)
                 explanation = explainer.explain(self.net, valloader, self.device)
-                explanation.save(explanation_path)
+                explanation.save(explanation_path, True)
+                cleanup()
+
         val_labels, val_predictions = test_validation_prediction(
             self.net, valloader, self.device
         )
         np.savez_compressed(
             RESULT_PATH
-            / f"validation.local.client.{self.partition_id}.round.{server_round}",
+            / f"local.client.{self.partition_id}.round.{server_round}.validation",
             val_labels=val_labels,
             val_predictions=val_predictions,
         )
-        save_model(self.net, model_path)
+
+        if self.store_model:
+            save_model(self.net, model_path)
+
         #  -- End explanations
         del valloader, val_predictions, val_labels, self.net
+        cleanup()
         # Build and return response
         status = Status(code=Code.OK, message="Success")
         log(INFO, f"[Client {self.partition_id}] accuracy: {float(accuracy)}")
-        cleanup()
         return EvaluateRes(
             status=status,
             loss=float(loss),
@@ -155,11 +164,28 @@ class FlowerClient(Client):
 
 
 def client_fn(context: Context):
-    net = torch.compile(get_model())
+    net = get_model()
     explainer_methods = [
-        ExplainerMethods.CAPTUM_SALIENCY,
+        # ExplainerMethods.CAPTUM_SALIENCY,
         # ExplainerMethods.CAPTUM_DEEPLIFT_SHAP,
+        # ExplainerMethods.CAPTUM_GRADIENT_SHAP,
         # ExplainerMethods.SHAP_GRADIENT_EXPLAINER,
+        # ExplainerMethods.PYTORCH_GRAD_CAM,
+        # ExplainerMethods.PYTORCH_GRAD_CAM_ELEMENTWISE
+        # ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS
+        # ExplainerMethods.PYTORCH_GRAD_CAM_X
+        # ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN,
+        # ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN_GRAD,
+        # ExplainerMethods.PYTORCH_GRAD_CAM_LAYER,
+        # ExplainerMethods.PYTORCH_GRAD_CAM_FULL,
+        # ExplainerMethods.PYTORCH_GRAD_CAM_KPCA
+        # ExplainerMethods.CAPTUM_DEEPLIFT,
+        # ExplainerMethods.CAPTUM_DECONVOLUTION,
+        # ExplainerMethods.CAPTUM_GUIDED_BACKPROP,
+        # ExplainerMethods.CAPTUM_INPUT_X_GRADIENT,
+        # ExplainerMethods.CAPTUM_INTEGRATED_GRADIENTS,
+        # ExplainerMethods.CAPTUM_GUIDED_GRADCAM,
+        # ExplainerMethods.CAPTUM_LRP,
     ]
     return FlowerClient(context, net, explainer_methods).to_client()
 

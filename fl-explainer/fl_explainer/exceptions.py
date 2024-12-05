@@ -8,3 +8,7 @@ class ExplainerNotImplemented(Exception):
 
 class DirectoryNotFoundError(Exception):
     pass
+
+
+class ExplainerUnsupported(Exception):
+    pass

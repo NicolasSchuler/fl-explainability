@@ -39,6 +39,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             self.explainer_methods: List[ExplainerMethods] = kwargs.pop(
                 "explainer_methods", []
             )
+            self.store_model = bool(self.context.run_config["save-global-model"])
             self.explainer_methods_kwargs = kwargs.pop("explainer_methods_kwargs", {})
             self.explainer_methods_metrics = kwargs.pop("explainer_methods_metrics", {})
             self.model = kwargs.pop("model")
@@ -50,12 +51,12 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
 
         def evaluate(self, server_round, parameters):
             log(INFO, f"[ROUND {server_round}] Evaluate Global Model")
-            model_path = Path(RESULT_PATH / f"model.server.{server_round}.pth")
+            model_path = Path(RESULT_PATH / f"global.round.{server_round}.model.pth")
             parameters_ndarrays = parameters_to_ndarrays(parameters)
             # Don't evaluate first two rounds
             if server_round > 1:
                 # Load model
-                net = torch.compile(self.model())
+                net = self.model()
                 set_weights(net, parameters_ndarrays)
                 net.to(self.device)  # pyright: ignore[reportFunctionMemberAccess]
                 num_clients = int(
@@ -68,26 +69,28 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                     for method in self.explainer_methods:
                         log(INFO, f"[Global] evaluate, explanation with: {method}")
                         explanation_path = (
-                            RESULT_PATH / f"{method}.global.round.{server_round}"
+                            RESULT_PATH / f"global.round.{server_round}.{method}"
                         )
                         explainer = Explainer.create_explainer(
                             method, self.explainer_methods_kwargs.pop(method, {})
                         )
                         explanation = explainer.explain(net, valloader, self.device)
-                        explanation.save(explanation_path)
+                        explanation.save(explanation_path, True)
+                        cleanup()
                 val_labels, val_predictions = test_validation_prediction(
                     net, valloader, self.device
                 )
                 np.savez_compressed(
-                    RESULT_PATH / f"validation.global.round.{server_round}",
+                    RESULT_PATH / f"global.round.{server_round}.validation",
                     val_labels=val_labels,
                     val_predictions=val_predictions,
                 )
-                save_model(net, model_path)
+                if self.store_model:
+                    save_model(net, model_path)
 
                 # Make sure to delete objects
                 del valloader, val_predictions, val_labels, net
-                cleanup()
+            cleanup()
             return None
 
         def _set_number_clients(self, num_clients: int):
@@ -143,7 +146,7 @@ def server_fn(context: Context):
         min_available_clients=min_available_clients,
         initial_parameters=parameters,
         explainer_methods=[
-            ExplainerMethods.CAPTUM_SALIENCY,
+            # ExplainerMethods.CAPTUM_SALIENCY,
             # ExplainerMethods.CAPTUM_DEEPLIFT_SHAP,
             # ExplainerMethods.SHAP_GRADIENT_EXPLAINER,
         ],
