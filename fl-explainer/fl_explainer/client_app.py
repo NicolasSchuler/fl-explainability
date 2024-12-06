@@ -134,20 +134,23 @@ class FlowerClient(Client):
                         )
                         metrics_kwargs = self.explainer_metrics_kwargs.pop(metric, {})
                         metric_instance = Metric(self.net, self.device, explainer)
-                        print(
-                            metric_instance.score(metric, valloader, **metrics_kwargs)
+                        metric_result = metric_instance.score(
+                            metric, valloader, **metrics_kwargs
+                        )
+                        log(
+                            INFO,
+                            f"[Client: {self.partition_id}] metric={metric}, in Round {server_round}, Result: {metric_result}",
+                        )
+                        metric_instance.save_last(
+                            RESULT_PATH
+                            / f"local.client.{self.partition_id}.round.{server_round}.{metric}",
                         )
                 cleanup()
 
         val_labels, val_predictions = test_validation_prediction(
             self.net, valloader, self.device
         )
-        np.savez_compressed(
-            RESULT_PATH
-            / f"local.client.{self.partition_id}.round.{server_round}.validation",
-            val_labels=val_labels,
-            val_predictions=val_predictions,
-        )
+        self._save_validation_results(val_labels, val_predictions, server_round)
 
         if self.store_model:
             save_model(self.net, model_path)
@@ -163,6 +166,14 @@ class FlowerClient(Client):
             loss=float(loss),
             num_examples=len(self.valloader),
             metrics={"accuracy": float(accuracy)},
+        )
+
+    def _save_validation_results(self, val_labels, val_predictions, server_round):
+        np.savez_compressed(
+            RESULT_PATH
+            / f"local.client.{self.partition_id}.round.{server_round}.validation",
+            val_labels=val_labels,
+            val_predictions=val_predictions,
         )
 
     def get_parameters(self, ins: GetParametersIns) -> GetParametersRes:
@@ -188,25 +199,24 @@ def client_fn(context: Context):
         # ExplainerMethods.CAPTUM_SALIENCY,
         # ExplainerMethods.CAPTUM_DEEPLIFT_SHAP,
         # ExplainerMethods.CAPTUM_GRADIENT_SHAP,
-        ExplainerMethods.SHAP_GRADIENT_EXPLAINER,
-        # ExplainerMethods.PYTORCH_GRAD_CAM,
-        # ExplainerMethods.PYTORCH_GRAD_CAM_ELEMENTWISE
-        # ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS
-        # ExplainerMethods.PYTORCH_GRAD_CAM_X
+        # ExplainerMethods.SHAP_GRADIENT_EXPLAINER,
+        ExplainerMethods.PYTORCH_GRAD_CAM,
+        # ExplainerMethods.PYTORCH_GRAD_CAM_ELEMENTWISE,
+        # ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS,
+        # ExplainerMethods.PYTORCH_GRAD_CAM_X,
         # ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN,
         # ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN_GRAD,
         # ExplainerMethods.PYTORCH_GRAD_CAM_LAYER,
         # ExplainerMethods.PYTORCH_GRAD_CAM_FULL,
-        # ExplainerMethods.PYTORCH_GRAD_CAM_KPCA
+        # ExplainerMethods.PYTORCH_GRAD_CAM_KPCA,
         # ExplainerMethods.CAPTUM_DEEPLIFT,
         # ExplainerMethods.CAPTUM_DECONVOLUTION,
         # ExplainerMethods.CAPTUM_GUIDED_BACKPROP,
         # ExplainerMethods.CAPTUM_INPUT_X_GRADIENT,
         # ExplainerMethods.CAPTUM_INTEGRATED_GRADIENTS,
         # ExplainerMethods.CAPTUM_GUIDED_GRADCAM,
-        # ExplainerMethods.CAPTUM_LRP,
     ]
-    explainer_metrics = [ExplainerMetrics.QUANTUS_ROBUSTNESS_MAX_SENSITIVITY]
+    explainer_metrics = [ExplainerMetrics.QUANTUS_FAITHFULNESS_SUFFICIENCY]
     explainer_metrics_kwargs = {
         ExplainerMetrics.QUANTUS_FAITHFULNESS_SUFFICIENCY: {
             "threshold": 0.6,
@@ -231,6 +241,47 @@ def client_fn(context: Context):
             "norm_denominator": quantus.norm_func.fro_norm,
             "perturb_func": quantus.perturb_func.uniform_noise,
             "similarity_func": quantus.similarity_func.difference,
+        },
+        ExplainerMetrics.QUANTUS_ROBUSTNESS_AVG_SENSITIVITY: {
+            "nr_samples": 10,
+            "lower_bound": 0.2,
+            "norm_numerator": quantus.norm_func.fro_norm,
+            "norm_denominator": quantus.norm_func.fro_norm,
+            "perturb_func": quantus.perturb_func.uniform_noise,
+            "similarity_func": quantus.similarity_func.difference,
+        },
+        ExplainerMetrics.QUANTUS_AXIOMATIC_NON_SENSITIVITY: {
+            "abs": True,
+            "eps": 1e-5,
+            "n_samples": 10,
+            "perturb_baseline": "black",
+            "perturb_func": quantus.perturb_func.baseline_replacement_by_indices,
+            "features_in_step": 1,
+        },
+        ExplainerMetrics.QUANTUS_ROBUSTNESS_CONSISTENCY: {
+            "discretise_func": quantus.discretise_func.top_n_sign,
+            "return_aggregate": False,
+        },
+        ExplainerMetrics.QUANTUS_FAITHFULNESS_REGION_PERTURBATION: {
+            "patch_size": 8,
+            "regions_evaluation": 10,
+            "perturb_baseline": "uniform",
+            "normalise": True,
+        },
+        ExplainerMetrics.QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE: {
+            "nr_samples": 10,
+            "perturb_std": 0.2,
+            "perturb_mean": 0.0,
+            "norm_numerator": quantus.similarity_func.distance_euclidean,
+            "norm_denominator": quantus.similarity_func.distance_euclidean,
+            "perturb_func": quantus.perturb_func.gaussian_noise,
+            "similarity_func": quantus.similarity_func.lipschitz_constant,
+        },
+        ExplainerMetrics.QUANTUS_ROBUSTNESS_CONTINUITY: {
+            "patch_size": 8,
+            "nr_steps": 10,
+            "perturb_baseline": "uniform",
+            "similarity_func": quantus.similarity_func.correlation_spearman,
         },
     }
     return FlowerClient(

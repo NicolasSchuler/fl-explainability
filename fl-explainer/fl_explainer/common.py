@@ -83,7 +83,7 @@ class ExplainerMethods(StrEnum):
     CAPTUM_NEURON_DECONVOLUTION = "explainer.captum.neuron_deconvolution"
     CAPTUM_NEURON_FEATURE_ABLATION = "explainer.captum.neuron_feature_ablation"
 
-    # Unsupported for now
+    # TODO:Unsupported for now
     SHAP_DEEP_EXPLAINER = (
         "explainer.shap.deep_explainer"  # https://github.com/shap/shap/issues/3466
     )
@@ -154,6 +154,15 @@ class ExplainerMetrics(StrEnum):
     QUANTUS_FAITHFULNESS_SUFFICIENCY = "metric.quantus.faithfulness_sufficiency"
     QUANTUS_COMPLEXITY_EFFECTIVE = "metric.quantus.complexity_effective"
     QUANTUS_ROBUSTNESS_MAX_SENSITIVITY = "metric.quantus.robustness_max_sensitivity"
+    QUANTUS_ROBUSTNESS_AVG_SENSITIVITY = "metric.quantus.robustness_avg_sensitivity"
+    QUANTUS_ROBUSTNESS_CONSISTENCY = "metric.quantus.robustness_consistency"
+    # Correct?
+    QUANTUS_FAITHFULNESS_REGION_PERTURBATION = (
+        "metric.quantus.faithfulness_region_perturbation"
+    )
+    QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE = (
+        "metric.quantus.robustness_local_lipschitz_estimate"
+    )
 
     # TODO: Implement the following
     CAPTUM_INFIDELITY = "metric.captum.infidelity"
@@ -163,9 +172,7 @@ class ExplainerMetrics(StrEnum):
     QUANTUS_FAITHFULNESS_CORRELATION = "metric.quantus.faithfulness_correlation"
     QUANTUS_FAITHFULNESS_ESTIMATE = "metric.quantus.faithfulness_estimate"
     QUANTUS_FAITHFULNESS_PIXEL_FLIPPING = "metric.quantus.faithfulness_pixel_flipping"
-    QUANTUS_FAITHFULNESS_REGION_PERTURBATION = (
-        "metric.quantus.faithfulness_region_perturbation"
-    )
+
     QUANTUS_FAITHFULNESS_MONOTONICITY = "metric.quantus.faithfulness_monotonicity"
     QUANTUS_FAITHFULNESS_MONOTONICITY_CORRELATION = (
         "metric.quantus.faithfulness_monotonicity_correlation"
@@ -176,11 +183,7 @@ class ExplainerMetrics(StrEnum):
     QUANTUS_FAITHFULNESS_ROAD = "metric.quantus.faithfulness_road"
     QUANTUS_FAITHFULNESS_INFIDELITY = "metric.quantus.faithfulness_infidelity"
     QUANTUS_ROBUSTNESS_CONTINUITY = "metric.quantus.robustness_continuity"
-    QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE = (
-        "metric.quantus.robustness_local_lipschitz_estimate"
-    )
-    QUANTUS_ROBUSTNESS_AVG_SENSITIVITY = "metric.quantus.robustness_avg_sensitivity"
-    QUANTUS_ROBUSTNESS_CONSISTENCY = "metric.quantus.robustness_consistency"
+
     QUANTUS_ROBUSTNESS_RELATIVE_INPUT_STABILITY = (
         "metric.quantus.robustness_relative_input_stability"
     )
@@ -200,9 +203,7 @@ class ExplainerMetrics(StrEnum):
     QUANTUS_LOCALISATION_RELEVANCE_RANK_ACCURACY = (
         "metric.quantus.localisation_relevance_rank_accuracy"
     )
-    QUANTUS_LOCALISATION_ATTRIBUTION = "metric.quantus.localisation_attribution"
-    QUANTUS_LOCALISATION_AUC = "metric.quantus.localisation_auc"
-    QUANTUS_LOCALISATION_FOCUS = "metric.quantus.localisation_focus"
+
     QUANTUS_COMPLEXITY_SPARSENESS = "metric.quantus.complexity_sparseness"
     QUANTUS_RANDOMISATION_MPRT = "metric.quantus.randomisation_mprt"
     QUANTUS_RANDOMISATION_SMOOTH_MPRT = "metric.quantus.randomisation_smooth_mprt"
@@ -211,6 +212,11 @@ class ExplainerMetrics(StrEnum):
     QUANTUS_AXIOMATIC_COMPLETENESS = "metric.quantus.axiomatic_completeness"
     QUANTUS_AXIOMATIC_NON_SENSITIVITY = "metric.quantus.axiomatic_non_sensitivity"
     QUANTUS_AXIOMATIC_INPUT_INVARIANCE = "metric.quantus.axiomatic_input_invariance"
+
+    # Not supported for now
+    QUANTUS_LOCALISATION_ATTRIBUTION = "metric.quantus.localisation_attribution"
+    QUANTUS_LOCALISATION_AUC = "metric.quantus.localisation_auc"
+    QUANTUS_LOCALISATION_FOCUS = "metric.quantus.localisation_focus"
 
 
 @unique

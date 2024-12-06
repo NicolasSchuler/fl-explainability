@@ -17,12 +17,18 @@ class Explanation(ABC):
 class AttributionExplanation(Explanation):
     attribution: np.ndarray
     test_images: np.ndarray
+    test_labels: np.ndarray
     attribution_predictions: np.ndarray
 
     def save(self, filepath: Path, compressed: bool = True):
         assert all(
             v is not None
-            for v in [self.attribution, self.test_images, self.attribution_predictions]
+            for v in [
+                self.attribution,
+                self.test_images,
+                self.test_labels,
+                self.attribution_predictions,
+            ]
         )
 
         if not filepath.parent.exists():
@@ -36,5 +42,6 @@ class AttributionExplanation(Explanation):
             filepath,
             attribution=self.attribution,
             test_images=self.test_images,
+            test_labels=self.test_labels,
             attribution_predictions=self.attribution_predictions,
         )

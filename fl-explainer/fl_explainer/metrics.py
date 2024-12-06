@@ -1,4 +1,5 @@
 import random
+from pathlib import Path
 from typing import Optional
 
 import numpy as np
@@ -7,8 +8,8 @@ import torch
 
 from fl_explainer.common import ExplainerMetrics
 from fl_explainer.constants import BACKGROUND_SIZE
-from fl_explainer.exceptions import MetricNotImplemented
-from fl_explainer.task import pytorch_transforms
+from fl_explainer.exceptions import DirectoryNotFoundError, MetricNotImplemented
+from fl_explainer.task import cifar10_classes, pytorch_transforms
 
 
 class Metric:
@@ -16,6 +17,7 @@ class Metric:
         self.model = model.to(device)
         self.device = device
         self.explainer = explainer
+        self.history = []
 
     def _explainer_func_callable(self, model, inputs, targets, **kwargs):
         result = self.explainer.explain_with_input(
@@ -26,35 +28,44 @@ class Metric:
             torch.from_numpy(kwargs["x_background"]),
             torch.from_numpy(kwargs["y_background"]),
         )
-
-        # SHAP Library case
+        attribution = result.attribution
         if result.attribution.ndim == 5:
-            predictions_index = result.attribution_predictions.argmax(axis=0)
-            attribution = np.array(
-                [
-                    result.attribution[i][predictions_index[i]]
-                    for i in range(len(result.attribution))
-                ]
+            # SHAP Library case -> Gives per class attribution samples x class x channel x width x height
+            predictions_index = result.attribution_predictions.argmax(axis=1)
+            attribution = np.transpose(
+                np.array(
+                    [
+                        result.attribution[i][predictions_index[i]]
+                        for i in range(len(result.attribution))
+                    ]
+                ),
+                axes=[0, 3, 1, 2],
             )
+        elif result.attribution.ndim == 3:
+            # Pytorch gradcam gives only single value back -> samples x width x height
+            pass
+        elif result.attribution.ndim == 4:
             # swap color channel
             attribution = np.transpose(attribution, axes=[0, 3, 1, 2])
-            return attribution
-        return result.attribution
+        else:
+            raise Exception("Attribution dimension unknown")
+        return attribution
 
     def score(
         self,
         metric: ExplainerMetrics,
         loader,
-        sample_size: Optional[int] = 10,
+        sample_size: int = 10,
         x_batch: Optional[np.ndarray] | Optional[torch.Tensor] = None,
         y_batch: Optional[np.ndarray] | Optional[torch.Tensor] = None,
         a_batch: Optional[np.ndarray] | Optional[torch.Tensor] = None,
+        one_per_class: bool = False,
         **kwargs,
     ):
         if x_batch is None:
             # Sample from loader
             x_batch, y_batch, x_background, y_background = self._sample_from_loader(
-                loader, sample_size
+                loader, sample_size, one_per_class
             )
         else:
             raise Exception("Direct input of x_batch currently not implemented")
@@ -72,26 +83,125 @@ class Metric:
         if a_batch is not None:
             # TODO: Implemented
             raise NotImplementedError
+        result = None
         match metric:
             case ExplainerMetrics.QUANTUS_FAITHFULNESS_SUFFICIENCY:
-                return quantus.Sufficiency(**kwargs)(**call_kwargs)
+                result = np.array(quantus.Sufficiency(**kwargs)(**call_kwargs))
             case ExplainerMetrics.QUANTUS_FAITHFULNESS_INFIDELITY:
-                return quantus.Infidelity(**kwargs)(**call_kwargs)
+                result = np.array(quantus.Infidelity(**kwargs)(**call_kwargs))
             case ExplainerMetrics.QUANTUS_FAITHFULNESS_SELECTIVITY:
-                return quantus.Selectivity(**kwargs)(**call_kwargs)
+                result = np.array(quantus.Selectivity(**kwargs)(**call_kwargs))
             case ExplainerMetrics.QUANTUS_COMPLEXITY_SPARSENESS:
-                return quantus.Sparseness(**kwargs)(**call_kwargs)
+                result = np.array(quantus.Sparseness(**kwargs)(**call_kwargs))
             case ExplainerMetrics.QUANTUS_COMPLEXITY_EFFECTIVE:
-                return quantus.EffectiveComplexity(**kwargs)(**call_kwargs)
+                result = np.array(quantus.EffectiveComplexity(**kwargs)(**call_kwargs))
             case ExplainerMetrics.QUANTUS_ROBUSTNESS_MAX_SENSITIVITY:
-                return quantus.MaxSensitivity(**kwargs)(**call_kwargs)
+                result = np.array(quantus.MaxSensitivity(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_ROBUSTNESS_AVG_SENSITIVITY:
+                result = np.array(quantus.AvgSensitivity(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_AXIOMATIC_NON_SENSITIVITY:
+                result = np.array(quantus.NonSensitivity(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_ROBUSTNESS_CONSISTENCY:
+                result = np.array(quantus.Consistency(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_FAITHFULNESS_REGION_PERTURBATION:
+                result = np.array(quantus.RegionPerturbation(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE:
+                result = np.array(
+                    quantus.LocalLipschitzEstimate(**kwargs)(**call_kwargs)
+                )
+            case ExplainerMetrics.QUANTUS_ROBUSTNESS_CONTINUITY:
+                result = np.array(quantus.Continuity(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION:
+                result = np.array(
+                    quantus.FaithfulnessCorrelation(**kwargs)(**call_kwargs)
+                )
+            case ExplainerMetrics.QUANTUS_FAITHFULNESS_IROF:
+                result = np.array(quantus.IROF(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_FAITHFULNESS_ROAD:
+                result = np.array(quantus.ROAD(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_FAITHFULNESS_MONOTONICITY:
+                result = np.array(quantus.Monotonicity(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_FAITHFULNESS_MONOTONICITY_CORRELATION:
+                result = np.array(
+                    quantus.MonotonicityCorrelation(**kwargs)(**call_kwargs)
+                )
+            case ExplainerMetrics.QUANTUS_RANDOMISATION_MPRT:
+                result = np.array(quantus.MPRT(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_RANDOMISATION_RANDOM_LOGIT:
+                result = np.array(quantus.RandomLogit(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_AXIOMATIC_COMPLETENESS:
+                result = np.array(quantus.Completeness(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_RANDOMISATION_SMOOTH_MPRT:
+                result = np.array(quantus.SmoothMPRT(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_RANDOMISATION_EFFICIENT_MPRT:
+                result = np.array(quantus.EfficientMPRT(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_AXIOMATIC_INPUT_INVARIANCE:
+                result = np.array(quantus.InputInvariance(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_FAITHFULNESS_SENSITIVITY_N:
+                result = np.array(quantus.SensitivityN(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_FAITHFULNESS_ESTIMATE:
+                result = np.array(quantus.FaithfulnessEstimate(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_FAITHFULNESS_PIXEL_FLIPPING:
+                result = np.array(quantus.PixelFlipping(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_LOCALISATION_RELEVANCE_MASS_ACCURACY:
+                result = np.array(
+                    quantus.RelevanceMassAccuracy(**kwargs)(**call_kwargs)
+                )
+            case ExplainerMetrics.QUANTUS_LOCALISATION_RELEVANCE_RANK_ACCURACY:
+                result = np.array(
+                    quantus.RelevanceRankAccuracy(**kwargs)(**call_kwargs)
+                )
+            case ExplainerMetrics.QUANTUS_ROBUSTNESS_RELATIVE_OUTPUT_STABILITY:
+                result = np.array(
+                    quantus.RelativeOutputStability(**kwargs)(**call_kwargs)
+                )
+            case ExplainerMetrics.QUANTUS_ROBUSTNESS_RELATIVE_INPUT_STABILITY:
+                result = np.array(
+                    quantus.RelativeInputStability(**kwargs)(**call_kwargs)
+                )
+            case ExplainerMetrics.QUANTUS_LOCALISATION_POINTING_GAME:
+                result = np.array(quantus.PointingGame(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_LOCALISATION_TOP_K_INTERSECTION:
+                result = np.array(quantus.TopKIntersection(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_LOCALISATION_FOCUS:
+                result = np.array(quantus.Focus(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_LOCALISATION_AUC:
+                result = np.array(quantus.AUC(**kwargs)(**call_kwargs))
+            case ExplainerMetrics.QUANTUS_LOCALISATION_ATTRIBUTION:
+                result = np.array(
+                    quantus.AttributionLocalisation(**kwargs)(**call_kwargs)
+                )
+            case ExplainerMetrics.QUANTUS_ROBUSTNESS_RELATIVE_REPRESENTATION_STABILITY:
+                result = np.array(
+                    quantus.RelativeRepresentationStability(**kwargs)(**call_kwargs)
+                )
             case _:
                 raise MetricNotImplemented
+        self.history.append({"metric": metric, "result": result})
+        return result
 
-    def _sample_from_loader(self, loader, sample_size):
+    def _sample_from_loader(
+        self,
+        loader,
+        sample_size: int = 10,
+        one_per_class: Optional[bool] = False,
+    ):
         assert sample_size <= len(loader) and BACKGROUND_SIZE <= len(loader)
-        # TODO: Possible set to fixed set
-        sample_list_test_images = random.sample(range(len(loader)), sample_size)
+        sample_list_test_images = []
+        if one_per_class:
+            idxs = {}
+            for idx, data in enumerate(loader):
+                if len(idxs) == cifar10_classes:
+                    # gathered one sample from each class
+                    break
+                label = data["label"]
+                if label not in idxs.keys():
+                    idxs[label] = idx
+                else:
+                    continue
+            sample_list_test_images = [idxs[key] for key in sorted(idxs)]
+        else:
+            sample_list_test_images = random.sample(range(len(loader)), sample_size)
         sample_list_background_images = random.sample(
             range(len(loader)), BACKGROUND_SIZE
         )
@@ -110,3 +220,32 @@ class Metric:
         )
 
         return test_images, test_labels, background_images, background_labels
+
+    def save(self, metric: np.ndarray, filepath: Path, compressed: bool = True):
+        if not filepath.parent.exists():
+            raise DirectoryNotFoundError
+
+        store = np.savez
+        if compressed:
+            store = np.savez_compressed
+
+        store(filepath, metric=metric)
+
+    def save_last(self, filepath: Path, compressed: bool = True):
+        assert len(self.history) >= 1
+        self.save(self.history[-1]["result"], filepath, compressed)
+
+    def save_history(self, filepath: Path, compressed: bool = True):
+        if not filepath.parent.exists():
+            raise DirectoryNotFoundError
+
+        store = np.savez
+        if compressed:
+            store = np.savez_compressed
+
+        metrics = {}
+        names = {}
+        for idx, m in enumerate(self.history):
+            metrics[f"{idx}_result"] = m["result"]
+            names[f"{idx}_metric"] = m["metric"]
+        store(filepath, **metrics, **names)
