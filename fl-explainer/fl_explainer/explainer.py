@@ -34,4 +34,7 @@ class Explainer(ABC):
                     net, None, device, x_batch, y_batch, x_background, y_background
                 )
 
+            def _get_explainer_func(self):
+                return self.explain
+
         return ConcreteExplainer(method, method_kwargs)

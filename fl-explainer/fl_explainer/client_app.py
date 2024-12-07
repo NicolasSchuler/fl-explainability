@@ -110,6 +110,7 @@ class FlowerClient(Client):
         )
 
         valloader = load_validation_data(self.num_partitions)
+        # TODO: Fix double explainer if metric
         if self.explainer_methods:
             for method in self.explainer_methods:
                 # Generate Explanations
@@ -122,8 +123,8 @@ class FlowerClient(Client):
                     / f"local.client.{self.partition_id}.round.{server_round}.{method}"
                 )
                 explainer = Explainer.create_explainer(method)
-                explanation = explainer.explain(self.net, valloader, self.device)
-                explanation.save(explanation_path, True)
+                # explanation = explainer.explain(self.net, valloader, self.device)
+                # explanation.save(explanation_path, True)
 
                 # Explainer metrics
                 if self.explainer_metrics:
@@ -216,20 +217,70 @@ def client_fn(context: Context):
         # ExplainerMethods.CAPTUM_INTEGRATED_GRADIENTS,
         # ExplainerMethods.CAPTUM_GUIDED_GRADCAM,
     ]
-    explainer_metrics = [ExplainerMetrics.QUANTUS_FAITHFULNESS_SUFFICIENCY]
+    explainer_metrics = [
+        # ExplainerMetrics.QUANTUS_FAITHFULNESS_SUFFICIENCY,
+        # ExplainerMetrics.QUANTUS_FAITHFULNESS_INFIDELITY,
+        # ExplainerMetrics.QUANTUS_FAITHFULNESS_SELECTIVITY,
+        # ExplainerMetrics.QUANTUS_ROBUSTNESS_MAX_SENSITIVITY,
+        # ExplainerMetrics.QUANTUS_ROBUSTNESS_AVG_SENSITIVITY,
+        # ExplainerMetrics.QUANTUS_ROBUSTNESS_CONSISTENCY,
+        # ExplainerMetrics.QUANTUS_AXIOMATIC_NON_SENSITIVITY,
+        # ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION,
+        # ExplainerMetrics.QUANTUS_FAITHFULNESS_MONOTONICITY,
+        # ExplainerMetrics.QUANTUS_FAITHFULNESS_MONOTONICITY_CORRELATION,
+        # ExplainerMetrics.QUANTUS_FAITHFULNESS_ESTIMATE,
+        # ExplainerMetrics.QUANTUS_FAITHFULNESS_SENSITIVITY_N,
+        # ExplainerMetrics.QUANTUS_ROBUSTNESS_CONTINUITY,
+        # ExplainerMetrics.QUANTUS_ROBUSTNESS_RELATIVE_INPUT_STABILITY,
+        # ExplainerMetrics.QUANTUS_ROBUSTNESS_RELATIVE_OUTPUT_STABILITY,
+        # ExplainerMetrics.QUANTUS_FAITHFULNESS_IROF,
+        # ExplainerMetrics.QUANTUS_FAITHFULNESS_ROAD,
+        # ExplainerMetrics.QUANTUS_AXIOMATIC_INPUT_INVARIANCE,
+        # ExplainerMetrics.QUANTUS_COMPLEXITY_SPARSENESS,
+        # ExplainerMetrics.QUANTUS_FAITHFULNESS_PIXEL_FLIPPING,
+        # ExplainerMetrics.QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE,
+        # ExplainerMetrics.QUANTUS_COMPLEXITY_EFFECTIVE,
+        # ExplainerMetrics.QUANTUS_FAITHFULNESS_REGION_PERTURBATION,
+        # ExplainerMetrics.QUANTUS_RANDOMISATION_MPRT,
+        # ExplainerMetrics.QUANTUS_RANDOMISATION_SMOOTH_MPRT,
+        # ExplainerMetrics.QUANTUS_RANDOMISATION_EFFICIENT_MPRT,
+        # ExplainerMetrics.QUANTUS_RANDOMISATION_RANDOM_LOGIT,
+        # ExplainerMetrics.QUANTUS_AXIOMATIC_COMPLETENESS,
+        # ExplainerMetrics.QUANTUS_LOCALISATION_POINTING_GAME,
+        ExplainerMetrics.PYTORCH_GRADCAM_ROAD_MOST_RELEVANT_FIRST,
+        ExplainerMetrics.PYTORCH_GRADCAM_ROAD_LEAST_RELEVANT_FIRST,
+    ]
     explainer_metrics_kwargs = {
         ExplainerMetrics.QUANTUS_FAITHFULNESS_SUFFICIENCY: {
             "threshold": 0.6,
+            "distance_func": "seuclidean",  # see scipy
+            "normalise": False,
+            "return_aggregate": False,
+        },
+        ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION: {
+            "nr_runs": 100,
+            "subset_size": 224,
+            "perturb_baseline": "black",
+            "perturb_func": quantus.perturb_func.baseline_replacement_by_indices,
+            "similarity_func": quantus.similarity_func.correlation_pearson,
+            "abs": False,
             "return_aggregate": False,
         },
         ExplainerMetrics.QUANTUS_FAITHFULNESS_INFIDELITY: {
+            "loss_func": "mse",
+            "perturb_patch_sizes": [8],
+            "abs": False,
+            "normalise": False,
             "perturb_baseline": "uniform",
             "perturb_func": quantus.perturb_func.baseline_replacement_by_indices,
             "n_perturb_samples": 5,
-            "perturb_patch_sizes": [56],
         },
         ExplainerMetrics.QUANTUS_FAITHFULNESS_SELECTIVITY: {
             "patch_size": 8,
+            "abs": False,
+            "normalise": False,
+            "perturb_func": quantus.perturb_func.baseline_replacement_by_indices,
+            "return_aggregate": False,
             "perturb_baseline": "black",
         },
         ExplainerMetrics.QUANTUS_COMPLEXITY_SPARSENESS: {},
@@ -264,7 +315,7 @@ def client_fn(context: Context):
         },
         ExplainerMetrics.QUANTUS_FAITHFULNESS_REGION_PERTURBATION: {
             "patch_size": 8,
-            "regions_evaluation": 10,
+            "regions_evaluation": 8,
             "perturb_baseline": "uniform",
             "normalise": True,
         },
@@ -283,6 +334,89 @@ def client_fn(context: Context):
             "perturb_baseline": "uniform",
             "similarity_func": quantus.similarity_func.correlation_spearman,
         },
+        ExplainerMetrics.QUANTUS_FAITHFULNESS_MONOTONICITY: {
+            "features_in_step": 128,
+            "perturb_baseline": "black",
+            "perturb_func": quantus.perturb_func.baseline_replacement_by_indices,
+        },
+        ExplainerMetrics.QUANTUS_FAITHFULNESS_MONOTONICITY_CORRELATION: {
+            "nr_samples": 10,
+            "features_in_step": 128,
+            "perturb_baseline": "uniform",
+            "perturb_func": quantus.perturb_func.baseline_replacement_by_indices,
+            "similarity_func": quantus.similarity_func.correlation_spearman,
+        },
+        ExplainerMetrics.QUANTUS_FAITHFULNESS_ESTIMATE: {
+            "perturb_func": quantus.perturb_func.baseline_replacement_by_indices,
+            "similarity_func": quantus.similarity_func.correlation_pearson,
+            "features_in_step": 128,
+            "perturb_baseline": "black",
+        },
+        ExplainerMetrics.QUANTUS_FAITHFULNESS_SENSITIVITY_N: {
+            "features_in_step": 128,
+            "n_max_percentage": 0.8,
+            "similarity_func": quantus.similarity_func.correlation_pearson,
+            "perturb_func": quantus.perturb_func.baseline_replacement_by_indices,
+            "perturb_baseline": "uniform",
+            "return_aggregate": False,
+        },
+        ExplainerMetrics.QUANTUS_ROBUSTNESS_CONTINUITY: {
+            "patch_size": 8,
+            "nr_steps": 10,
+            "perturb_baseline": "uniform",
+            "similarity_func": quantus.similarity_func.correlation_spearman,
+        },
+        ExplainerMetrics.QUANTUS_ROBUSTNESS_RELATIVE_INPUT_STABILITY: {"nr_samples": 5},
+        ExplainerMetrics.QUANTUS_ROBUSTNESS_RELATIVE_OUTPUT_STABILITY: {
+            "nr_samples": 5
+        },
+        ExplainerMetrics.QUANTUS_FAITHFULNESS_IROF: {
+            "segmentation_method": "slic",
+            "perturb_baseline": "mean",
+            "perturb_func": quantus.perturb_func.baseline_replacement_by_indices,
+            "return_aggregate": False,
+        },
+        ExplainerMetrics.QUANTUS_FAITHFULNESS_ROAD: {
+            "noise": 0.01,
+            "perturb_func": quantus.perturb_func.noisy_linear_imputation,
+            "percentages": list(range(1, 50, 2)),
+        },
+        ExplainerMetrics.QUANTUS_AXIOMATIC_INPUT_INVARIANCE: {"abs": False},
+        ExplainerMetrics.QUANTUS_FAITHFULNESS_PIXEL_FLIPPING: {
+            "features_in_step": 128,
+            "perturb_baseline": "black",
+            "perturb_func": quantus.perturb_func.baseline_replacement_by_indices,
+        },
+        ExplainerMetrics.QUANTUS_COMPLEXITY_EFFECTIVE: {"eps": 1e-5},
+        ExplainerMetrics.QUANTUS_FAITHFULNESS_REGION_PERTURBATION: {
+            "patch_size": 14,
+            "regions_evaluation": 10,
+            "perturb_baseline": "uniform",
+            "normalise": True,
+        },
+        ExplainerMetrics.QUANTUS_RANDOMISATION_MPRT: {
+            "layer_order": "bottom_up",
+            "similarity_func": quantus.similarity_func.correlation_spearman,
+            "normalise": True,
+        },
+        ExplainerMetrics.QUANTUS_RANDOMISATION_SMOOTH_MPRT: {
+            "layer_order": "bottom_up",
+            "similarity_func": quantus.similarity_func.correlation_spearman,
+            "normalise": True,
+        },
+        ExplainerMetrics.QUANTUS_RANDOMISATION_EFFICIENT_MPRT: {
+            "layer_order": "bottom_up",
+            "similarity_func": quantus.similarity_func.correlation_spearman,
+            "normalise": True,
+        },
+        ExplainerMetrics.QUANTUS_RANDOMISATION_RANDOM_LOGIT: {
+            "num_classes": 10,
+            "similarity_func": quantus.similarity_func.ssim,
+        },
+        ExplainerMetrics.QUANTUS_AXIOMATIC_COMPLETENESS: {
+            "abs": False,
+        },
+        ExplainerMetrics.QUANTUS_LOCALISATION_POINTING_GAME: {},
     }
     return FlowerClient(
         context, net, explainer_methods, explainer_metrics, explainer_metrics_kwargs

@@ -1,6 +1,6 @@
 import random
 import warnings
-from typing import Tuple
+from typing import Any, Tuple
 
 import numpy as np
 import shap
@@ -421,6 +421,7 @@ def calc_pytorch_gradcam(
     y_batch=None,
     background_images=None,
     background_labels=None,
+    return_raw=False,
 ) -> AttributionExplanation:
     return _calc_pytorch_gradcam(
         net,
@@ -431,6 +432,7 @@ def calc_pytorch_gradcam(
         y_batch,
         background_images,
         background_labels,
+        return_raw,
     )
 
 
@@ -442,6 +444,7 @@ def calc_pytorch_hirescam(
     y_batch=None,
     background_images=None,
     background_labels=None,
+    return_raw=False,
 ) -> AttributionExplanation:
     return _calc_pytorch_gradcam(
         net,
@@ -452,6 +455,7 @@ def calc_pytorch_hirescam(
         y_batch,
         background_images,
         background_labels,
+        return_raw,
     )
 
 
@@ -463,6 +467,7 @@ def calc_pytorch_gradcam_elementwise(
     y_batch=None,
     background_images=None,
     background_labels=None,
+    return_raw=False,
 ) -> AttributionExplanation:
     return _calc_pytorch_gradcam(
         net,
@@ -473,6 +478,7 @@ def calc_pytorch_gradcam_elementwise(
         y_batch,
         background_images,
         background_labels,
+        return_raw,
     )
 
 
@@ -484,6 +490,7 @@ def calc_pytorch_gradcam_plusplus(
     y_batch=None,
     background_images=None,
     background_labels=None,
+    return_raw=False,
 ) -> AttributionExplanation:
     return _calc_pytorch_gradcam(
         net,
@@ -494,6 +501,7 @@ def calc_pytorch_gradcam_plusplus(
         y_batch,
         background_images,
         background_labels,
+        return_raw,
     )
 
 
@@ -505,6 +513,7 @@ def calc_pytorch_gradcam_x(
     y_batch=None,
     background_images=None,
     background_labels=None,
+    return_raw=False,
 ) -> AttributionExplanation:
     return _calc_pytorch_gradcam(
         net,
@@ -515,6 +524,7 @@ def calc_pytorch_gradcam_x(
         y_batch,
         background_images,
         background_labels,
+        return_raw,
     )
 
 
@@ -526,6 +536,7 @@ def calc_pytorch_gradcam_ablation(
     y_batch=None,
     background_images=None,
     background_labels=None,
+    return_raw=False,
 ) -> AttributionExplanation:
     return _calc_pytorch_gradcam(
         net,
@@ -536,6 +547,7 @@ def calc_pytorch_gradcam_ablation(
         y_batch,
         background_images,
         background_labels,
+        return_raw,
     )
 
 
@@ -547,6 +559,7 @@ def calc_pytorch_gradcam_score(
     y_batch=None,
     background_images=None,
     background_labels=None,
+    return_raw=False,
 ) -> AttributionExplanation:
     return _calc_pytorch_gradcam(
         net,
@@ -557,6 +570,7 @@ def calc_pytorch_gradcam_score(
         y_batch,
         background_images,
         background_labels,
+        return_raw,
     )
 
 
@@ -568,6 +582,7 @@ def calc_pytorch_gradcam_eigen(
     y_batch=None,
     background_images=None,
     background_labels=None,
+    return_raw=False,
 ) -> AttributionExplanation:
     return _calc_pytorch_gradcam(
         net,
@@ -578,6 +593,7 @@ def calc_pytorch_gradcam_eigen(
         y_batch,
         background_images,
         background_labels,
+        return_raw,
     )
 
 
@@ -589,6 +605,7 @@ def calc_pytorch_gradcam_eigen_grad(
     y_batch=None,
     background_images=None,
     background_labels=None,
+    return_raw=False,
 ) -> AttributionExplanation:
     return _calc_pytorch_gradcam(
         net,
@@ -599,6 +616,7 @@ def calc_pytorch_gradcam_eigen_grad(
         y_batch,
         background_images,
         background_labels,
+        return_raw,
     )
 
 
@@ -610,6 +628,7 @@ def calc_pytorch_gradcam_layer(
     y_batch=None,
     background_images=None,
     background_labels=None,
+    return_raw=False,
 ) -> AttributionExplanation:
     return _calc_pytorch_gradcam(
         net,
@@ -620,6 +639,7 @@ def calc_pytorch_gradcam_layer(
         y_batch,
         background_images,
         background_labels,
+        return_raw,
     )
 
 
@@ -632,7 +652,8 @@ def calc_pytorch_gradcam_full(
     y_batch=None,
     background_images=None,
     background_labels=None,
-) -> AttributionExplanation:
+    return_raw=False,
+) -> AttributionExplanation | Any:
     net.zero_grad()
     test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch)
     test_images = test_images.to(device)
@@ -646,6 +667,8 @@ def calc_pytorch_gradcam_full(
             test_images, targets=targets, aug_smooth=True, eigen_smooth=True
         )
         predictions = cam.outputs
+        if return_raw:
+            return test_images, attribution, targets
 
     test_images_formatted = np.swapaxes(np.swapaxes(test_images, 1, -1), 1, 2)
 
@@ -680,6 +703,7 @@ def calc_pytorch_gradcam_kpca(
     y_batch=None,
     background_images=None,
     background_labels=None,
+    return_raw=False,
 ) -> AttributionExplanation:
     return _calc_pytorch_gradcam(
         net,
@@ -690,6 +714,7 @@ def calc_pytorch_gradcam_kpca(
         y_batch,
         background_images,
         background_labels,
+        return_raw=False,
     )
 
 
@@ -703,7 +728,8 @@ def _calc_pytorch_gradcam(
     y_batch=None,
     background_images=None,
     background_labels=None,
-) -> AttributionExplanation:
+    return_raw=False,
+) -> AttributionExplanation | Any:
     net.zero_grad()
     target_layers = [net.features[0][0]]
     test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch)
@@ -718,6 +744,9 @@ def _calc_pytorch_gradcam(
             test_images, targets=targets, aug_smooth=True, eigen_smooth=True
         )
         predictions = cam.outputs
+
+        if return_raw:
+            return test_images, attribution, targets
 
     test_images_formatted = np.swapaxes(np.swapaxes(test_images, 1, -1), 1, 2)
 

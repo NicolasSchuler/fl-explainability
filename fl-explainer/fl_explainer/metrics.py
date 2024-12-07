@@ -1,15 +1,19 @@
+import pickle
 import random
+from logging import DEBUG
 from pathlib import Path
 from typing import Optional
 
 import numpy as np
 import quantus
 import torch
+from flwr.common import log
 
 from fl_explainer.common import ExplainerMetrics
 from fl_explainer.constants import BACKGROUND_SIZE
 from fl_explainer.exceptions import DirectoryNotFoundError, MetricNotImplemented
 from fl_explainer.task import cifar10_classes, pytorch_transforms
+from fl_explainer.utils import cleanup
 
 
 class Metric:
@@ -20,6 +24,9 @@ class Metric:
         self.history = []
 
     def _explainer_func_callable(self, model, inputs, targets, **kwargs):
+        cleanup()
+        log(DEBUG, f"[Metric] Input Shape: {inputs.shape}")
+        log(DEBUG, f"[Metric] Target Shape: {targets.shape}")
         result = self.explainer.explain_with_input(
             model,
             self.device,
@@ -28,27 +35,36 @@ class Metric:
             torch.from_numpy(kwargs["x_background"]),
             torch.from_numpy(kwargs["y_background"]),
         )
+
         attribution = result.attribution
+        log(DEBUG, f"[Metric] Attribution Shape: {attribution.shape}")
         if result.attribution.ndim == 5:
             # SHAP Library case -> Gives per class attribution samples x class x channel x width x height
             predictions_index = result.attribution_predictions.argmax(axis=1)
-            attribution = np.transpose(
-                np.array(
-                    [
-                        result.attribution[i][predictions_index[i]]
-                        for i in range(len(result.attribution))
-                    ]
+            attribution = np.sum(  # Quantus requires only one dimension for attribution
+                np.transpose(
+                    np.array(
+                        [
+                            result.attribution[i][predictions_index[i]]
+                            for i in range(len(result.attribution))
+                        ]
+                    ),
+                    axes=[0, 3, 1, 2],
                 ),
-                axes=[0, 3, 1, 2],
+                axis=1,
+                keepdims=True,
             )
         elif result.attribution.ndim == 3:
-            # Pytorch gradcam gives only single value back -> samples x width x height
-            pass
+            # Pytorch gradcam gives only single value back  and squeezes -> samples x width x height
+            attribution = np.expand_dims(attribution, axis=1)
         elif result.attribution.ndim == 4:
-            # swap color channel
-            attribution = np.transpose(attribution, axes=[0, 3, 1, 2])
+            # swap color channel and Quantus requires only one dimension for attribution
+            attribution = np.sum(
+                np.transpose(attribution, axes=[0, 3, 1, 2]), axis=1, keepdims=True
+            )
         else:
             raise Exception("Attribution dimension unknown")
+        log(DEBUG, f"[Metric] Output Shape Attribution: {attribution.shape}")
         return attribution
 
     def score(
@@ -90,7 +106,7 @@ class Metric:
             case ExplainerMetrics.QUANTUS_FAITHFULNESS_INFIDELITY:
                 result = np.array(quantus.Infidelity(**kwargs)(**call_kwargs))
             case ExplainerMetrics.QUANTUS_FAITHFULNESS_SELECTIVITY:
-                result = np.array(quantus.Selectivity(**kwargs)(**call_kwargs))
+                result = quantus.Selectivity(**kwargs)(**call_kwargs)
             case ExplainerMetrics.QUANTUS_COMPLEXITY_SPARSENESS:
                 result = np.array(quantus.Sparseness(**kwargs)(**call_kwargs))
             case ExplainerMetrics.QUANTUS_COMPLEXITY_EFFECTIVE:
@@ -104,7 +120,7 @@ class Metric:
             case ExplainerMetrics.QUANTUS_ROBUSTNESS_CONSISTENCY:
                 result = np.array(quantus.Consistency(**kwargs)(**call_kwargs))
             case ExplainerMetrics.QUANTUS_FAITHFULNESS_REGION_PERTURBATION:
-                result = np.array(quantus.RegionPerturbation(**kwargs)(**call_kwargs))
+                result = quantus.RegionPerturbation(**kwargs)(**call_kwargs)
             case ExplainerMetrics.QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE:
                 result = np.array(
                     quantus.LocalLipschitzEstimate(**kwargs)(**call_kwargs)
@@ -160,7 +176,7 @@ class Metric:
                     quantus.RelativeInputStability(**kwargs)(**call_kwargs)
                 )
             case ExplainerMetrics.QUANTUS_LOCALISATION_POINTING_GAME:
-                result = np.array(quantus.PointingGame(**kwargs)(**call_kwargs))
+                result = quantus.PointingGame(**kwargs)(**call_kwargs)
             case ExplainerMetrics.QUANTUS_LOCALISATION_TOP_K_INTERSECTION:
                 result = np.array(quantus.TopKIntersection(**kwargs)(**call_kwargs))
             case ExplainerMetrics.QUANTUS_LOCALISATION_FOCUS:
@@ -175,6 +191,52 @@ class Metric:
                 result = np.array(
                     quantus.RelativeRepresentationStability(**kwargs)(**call_kwargs)
                 )
+            case ExplainerMetrics.PYTORCH_GRADCAM_ROAD_MOST_RELEVANT_FIRST:
+                # TODO: Will error, if not supplied with correct explainer
+                from pytorch_grad_cam.metrics.road import ROADMostRelevantFirst
+
+                cam_metric = ROADMostRelevantFirst(percentile=75)
+                # TODO: Fix this Hack
+                inputs, attribution, targets = self.explainer._get_explainer_func()(
+                    self.model,
+                    None,
+                    self.device,
+                    torch.from_numpy(x_batch),
+                    torch.from_numpy(y_batch),
+                    torch.from_numpy(x_background),
+                    torch.from_numpy(y_background),
+                    return_raw=True,
+                )
+                result = cam_metric(
+                    inputs.detach(),
+                    attribution,
+                    targets,
+                    self.model,
+                    return_visualization=False,
+                )
+            case ExplainerMetrics.PYTORCH_GRADCAM_ROAD_LEAST_RELEVANT_FIRST:
+                # TODO: Will error, if not supplied with correct explainer
+                from pytorch_grad_cam.metrics.road import ROADLeastRelevantFirst
+
+                cam_metric = ROADLeastRelevantFirst(percentile=75)
+                # TODO: Fix this Hack
+                inputs, attribution, targets = self.explainer._get_explainer_func()(
+                    self.model,
+                    None,
+                    self.device,
+                    torch.from_numpy(x_batch),
+                    torch.from_numpy(y_batch),
+                    torch.from_numpy(x_background),
+                    torch.from_numpy(y_background),
+                    return_raw=True,
+                )
+                result = cam_metric(
+                    inputs.detach(),
+                    attribution,
+                    targets,
+                    self.model,
+                    return_visualization=False,
+                )
             case _:
                 raise MetricNotImplemented
         self.history.append({"metric": metric, "result": result})
@@ -186,6 +248,7 @@ class Metric:
         sample_size: int = 10,
         one_per_class: Optional[bool] = False,
     ):
+        log(DEBUG, "[Metric] Sample from loader")
         assert sample_size <= len(loader) and BACKGROUND_SIZE <= len(loader)
         sample_list_test_images = []
         if one_per_class:
@@ -221,31 +284,24 @@ class Metric:
 
         return test_images, test_labels, background_images, background_labels
 
-    def save(self, metric: np.ndarray, filepath: Path, compressed: bool = True):
+    def save(self, metric, filepath: Path, compressed: bool = False):
+        log(DEBUG, f"[Metric] Save Metric: {filepath}")
         if not filepath.parent.exists():
             raise DirectoryNotFoundError
 
-        store = np.savez
-        if compressed:
-            store = np.savez_compressed
+        with open(filepath, "wb") as outp:
+            pickle.dump(metric, outp, pickle.HIGHEST_PROTOCOL)
+        log(DEBUG, "[Metric] Save Metric: Completed")
 
-        store(filepath, metric=metric)
-
-    def save_last(self, filepath: Path, compressed: bool = True):
+    def save_last(self, filepath: Path, compressed: bool = False):
         assert len(self.history) >= 1
-        self.save(self.history[-1]["result"], filepath, compressed)
+        self.save(self.history[-1]["result"], filepath)
 
-    def save_history(self, filepath: Path, compressed: bool = True):
+    def save_history(self, filepath: Path, compressed: bool = False):
+        log(DEBUG, f"[Metric] Save History: {filepath}")
         if not filepath.parent.exists():
             raise DirectoryNotFoundError
 
-        store = np.savez
-        if compressed:
-            store = np.savez_compressed
-
-        metrics = {}
-        names = {}
-        for idx, m in enumerate(self.history):
-            metrics[f"{idx}_result"] = m["result"]
-            names[f"{idx}_metric"] = m["metric"]
-        store(filepath, **metrics, **names)
+        with open(filepath, "wb") as outp:
+            pickle.dump(self.history, outp, pickle.HIGHEST_PROTOCOL)
+        log(DEBUG, "[Metric] Save History: Completed")

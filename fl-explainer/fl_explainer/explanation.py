@@ -1,8 +1,10 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from logging import DEBUG
 from pathlib import Path
 
 import numpy as np
+from flwr.common import log
 
 from fl_explainer.exceptions import DirectoryNotFoundError
 
@@ -45,3 +47,4 @@ class AttributionExplanation(Explanation):
             test_labels=self.test_labels,
             attribution_predictions=self.attribution_predictions,
         )
+        log(DEBUG, f"[Explanation] Saved explanation to: {filepath}")
