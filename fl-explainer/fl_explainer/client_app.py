@@ -1,3 +1,4 @@
+from functools import partial
 from logging import INFO
 from pathlib import Path
 from typing import List
@@ -35,7 +36,7 @@ from fl_explainer.task import (
     test_validation_prediction,
     train,
 )
-from fl_explainer.utils import cleanup, save_model
+from fl_explainer.utils import cleanup, perturb_fn_random_noise, save_model
 
 
 class FlowerClient(Client):
@@ -43,13 +44,12 @@ class FlowerClient(Client):
         self,
         context: Context,
         net,
+        device: torch.device,
         explainer_methods: List[ExplainerMethods],
         explainer_metrics: List[ExplainerMetrics],
         explainer_metrics_kwargs,
     ):
-        self.device: torch.device = torch.device(
-            "cuda:0" if torch.cuda.is_available() else "cpu"
-        )
+        self.device = device
         self.client_state = context.state
         self.net = net
         self.partition_id = int(context.node_config["partition-id"])
@@ -195,6 +195,7 @@ class FlowerClient(Client):
 
 
 def client_fn(context: Context):
+    device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
     net = get_model()
     explainer_methods = [
         # ExplainerMethods.CAPTUM_SALIENCY,
@@ -247,8 +248,9 @@ def client_fn(context: Context):
         # ExplainerMetrics.QUANTUS_RANDOMISATION_RANDOM_LOGIT,
         # ExplainerMetrics.QUANTUS_AXIOMATIC_COMPLETENESS,
         # ExplainerMetrics.QUANTUS_LOCALISATION_POINTING_GAME,
-        ExplainerMetrics.PYTORCH_GRADCAM_ROAD_MOST_RELEVANT_FIRST,
-        ExplainerMetrics.PYTORCH_GRADCAM_ROAD_LEAST_RELEVANT_FIRST,
+        # ExplainerMetrics.PYTORCH_GRADCAM_ROAD_MOST_RELEVANT_FIRST,
+        # ExplainerMetrics.PYTORCH_GRADCAM_ROAD_LEAST_RELEVANT_FIRST,
+        # ExplainerMetrics.CAPTUM_INFIDELITY,
     ]
     explainer_metrics_kwargs = {
         ExplainerMetrics.QUANTUS_FAITHFULNESS_SUFFICIENCY: {
@@ -417,9 +419,25 @@ def client_fn(context: Context):
             "abs": False,
         },
         ExplainerMetrics.QUANTUS_LOCALISATION_POINTING_GAME: {},
+        ExplainerMetrics.CAPTUM_INFIDELITY: {
+            "perturb_func": partial(perturb_fn_random_noise, device=device),
+            "n_perturb_samples": 10,
+            "normalize": False,
+        },
+        ExplainerMetrics.CAPTUM_SENSITIVITY: {
+            "perturb_func": partial(perturb_fn_random_noise, device=device),
+            "n_perturb_samples": 10,
+            "norm_ord": "fro",
+        },
     }
+
     return FlowerClient(
-        context, net, explainer_methods, explainer_metrics, explainer_metrics_kwargs
+        context,
+        net,
+        device,
+        explainer_methods,
+        explainer_metrics,
+        explainer_metrics_kwargs,
     ).to_client()
 
 

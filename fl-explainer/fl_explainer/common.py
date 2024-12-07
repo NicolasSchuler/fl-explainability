@@ -29,67 +29,67 @@ from fl_explainer.methods import (
 
 @unique
 class ExplainerMethods(StrEnum):
-    # https://github.com/shap/shap
-    SHAP_GRADIENT_EXPLAINER = "explainer.shap.gradient_explainer"
+    # https://github.com/jacobgil/pytorch-grad-cam
     # https://github.com/pytorch/captum
-    CAPTUM_SALIENCY = "explainer.captum.saliency"
-    CAPTUM_DEEPLIFT_SHAP = "explainer.captum.deeplift_shap"
+    # https://github.com/shap/shap
+    CAPTUM_DECONVOLUTION = "explainer.captum.deconvolution"
     CAPTUM_DEEPLIFT = "explainer.captum.deeplift"
+    CAPTUM_DEEPLIFT_SHAP = "explainer.captum.deeplift_shap"
     CAPTUM_GRADIENT_SHAP = "explainer.captum.gradient_shap"
     CAPTUM_GUIDED_BACKPROP = "explainer.captum.guided_backprop"
-    CAPTUM_INPUT_X_GRADIENT = "explainer.captum.input_x_gradient"
-    CAPTUM_DECONVOLUTION = "explainer.captum.deconvolution"
-    CAPTUM_INTEGRATED_GRADIENTS = "explainer.captum.integrated_gradients"
     CAPTUM_GUIDED_GRADCAM = "explainer.captum.guided_gradcam"
-    # https://github.com/jacobgil/pytorch-grad-cam
+    CAPTUM_INPUT_X_GRADIENT = "explainer.captum.input_x_gradient"
+    CAPTUM_INTEGRATED_GRADIENTS = "explainer.captum.integrated_gradients"
+    CAPTUM_SALIENCY = "explainer.captum.saliency"
     PYTORCH_GRAD_CAM = "explainer.pytorch.gradcam"
-    PYTORCH_GRAD_CAM_HIRES = "explainer.pytorch.gradcam_hires"
-    PYTORCH_GRAD_CAM_ELEMENTWISE = "explainer.pytorch.gradcam_elementwise"
-    PYTORCH_GRAD_CAM_PLUS_PLUS = "explainer.pytorch.gradcam_plus_plus"
-    PYTORCH_GRAD_CAM_X = "explainer.pytorch.gradcam_x"
     PYTORCH_GRAD_CAM_ABLATION = "explainer.pytorch.gradcam_ablation"
-    PYTORCH_GRAD_CAM_SCORE = "explainer.pytorch.gradcam_score"
     PYTORCH_GRAD_CAM_EIGEN = "explainer.pytorch.gradcam_eigen"
     PYTORCH_GRAD_CAM_EIGEN_GRAD = "explainer.pytorch.gradcam_eigen_grad"
-    PYTORCH_GRAD_CAM_LAYER = "explainer.pytorch.gradcam_layer"
+    PYTORCH_GRAD_CAM_ELEMENTWISE = "explainer.pytorch.gradcam_elementwise"
     PYTORCH_GRAD_CAM_FULL = "explainer.pytorch.gradcam_full"
+    PYTORCH_GRAD_CAM_HIRES = "explainer.pytorch.gradcam_hires"
     PYTORCH_GRAD_CAM_KPCA = "explainer.pytorch.grad_cam_kpca"
+    PYTORCH_GRAD_CAM_LAYER = "explainer.pytorch.gradcam_layer"
+    PYTORCH_GRAD_CAM_PLUS_PLUS = "explainer.pytorch.gradcam_plus_plus"
+    PYTORCH_GRAD_CAM_SCORE = "explainer.pytorch.gradcam_score"
+    PYTORCH_GRAD_CAM_X = "explainer.pytorch.gradcam_x"
+    SHAP_GRADIENT_EXPLAINER = "explainer.shap.gradient_explainer"
 
     # TODO: Implement the following
     CAPTUM_FEATURE_ABLATION = "explainer.captum.feature_ablation"
-    CAPTUM_OCCLUSION = "explainer.captum.occlusion"
     CAPTUM_FEATURE_PERMUTATION = "explainer.captum.feature_permutation"
-    CAPTUM_SHAPLEY_VALUE_SAMPLING = "explainer.captum.shapley_value_sampling"
     CAPTUM_KERNEL_SHAP = "explainer.captum.kernel_shap"
-    CAPTUM_LAYER_CONDUCTANCE = "explainer.captum.layer_conductance"
     CAPTUM_LAYER_ACTIVATION = "explainer.captum.layer_activation"
-    CAPTUM_LAYER_INFLUENCE = "explainer.captum.layer_influence"
-    CAPTUM_LAYER_GRADIENT_X_ACTIVATION = "explainer.captum.layer_gradient_x_activation"
-    CAPTUM_LAYER_GRADCAM = "explainer.captum.layer_gradcam"
+    CAPTUM_LAYER_CONDUCTANCE = "explainer.captum.layer_conductance"
     CAPTUM_LAYER_DEEPLIFT = "explainer.captum.layer_deeplift"
     CAPTUM_LAYER_DEEPLIFT_SHAP = "explainer.captum.layer_deeplift_shap"
-    CAPTUM_LAYER_GRADIENT_SHAP = "explainer.captum.layer_gradient_shap"
-    CAPTUM_LAYER_INTEGRATED_GRADIENTS = "explainer.captum.layer_integrated_gradients"
     CAPTUM_LAYER_FEATURE_ABLATION = "explainer.captum.layer_feature_ablation"
     CAPTUM_LAYER_FEATURE_PERMUTATION = "explainer.captum.layer_feature_permutation"
+    CAPTUM_LAYER_GRADCAM = "explainer.captum.layer_gradcam"
+    CAPTUM_LAYER_GRADIENT_SHAP = "explainer.captum.layer_gradient_shap"
+    CAPTUM_LAYER_GRADIENT_X_ACTIVATION = "explainer.captum.layer_gradient_x_activation"
+    CAPTUM_LAYER_INFLUENCE = "explainer.captum.layer_influence"
+    CAPTUM_LAYER_INTEGRATED_GRADIENTS = "explainer.captum.layer_integrated_gradients"
     CAPTUM_LAYER_LRP = "explainer.captum.layer_lrp"
-    CAPTUM_NEURON_GRADIENT = "explainer.captum.neuron_gradient"
-    CAPTUM_NEURON_INTEGRATED_GRADIENTS = "explainer.captum.neuron_integrated_gradients"
     CAPTUM_NEURON_CONDUCTANCE = "explainer.captum.neuron_conductance"
+    CAPTUM_NEURON_DECONVOLUTION = "explainer.captum.neuron_deconvolution"
     CAPTUM_NEURON_DEEPLIFT = "explainer.captum.neuron_deeplift"
     CAPTUM_NEURON_DEEPLIFT_SHAP = "explainer.captum.neuron_deeplift_shap"
+    CAPTUM_NEURON_FEATURE_ABLATION = "explainer.captum.neuron_feature_ablation"
+    CAPTUM_NEURON_GRADIENT = "explainer.captum.neuron_gradient"
     CAPTUM_NEURON_GRADIENT_SHAP = "explainer.captum.neuron_gradient_shap"
     CAPTUM_NEURON_GUIDED_BACKPROP = "explainer.captum.neuron_guided_backprop"
-    CAPTUM_NEURON_DECONVOLUTION = "explainer.captum.neuron_deconvolution"
-    CAPTUM_NEURON_FEATURE_ABLATION = "explainer.captum.neuron_feature_ablation"
+    CAPTUM_NEURON_INTEGRATED_GRADIENTS = "explainer.captum.neuron_integrated_gradients"
+    CAPTUM_OCCLUSION = "explainer.captum.occlusion"
+    CAPTUM_SHAPLEY_VALUE_SAMPLING = "explainer.captum.shapley_value_sampling"
 
     # TODO:Unsupported for now
+    CAPTUM_LIME = "explainer.captum.lime"  # Needs Segmentation
+    CAPTUM_LRP = "explainer.captum.lrp"  # Does not support SiLU Function
+    PYTORCH_GRAD_CAM_DEEP_FEATURE = "explainer.pytorch.grad_cam_deep_feature"
     SHAP_DEEP_EXPLAINER = (
         "explainer.shap.deep_explainer"  # https://github.com/shap/shap/issues/3466
     )
-    PYTORCH_GRAD_CAM_DEEP_FEATURE = "explainer.pytorch.grad_cam_deep_feature"
-    CAPTUM_LIME = "explainer.captum.lime"  # Needs Segmentation
-    CAPTUM_LRP = "explainer.captum.lrp"  # Does not support SiLU Function
 
     def get_calculate_func(self):
         match self:
@@ -152,58 +152,23 @@ class ExplainerMethods(StrEnum):
     def get_gradcam_methods(cls):
         return [
             ExplainerMethods.PYTORCH_GRAD_CAM,
-            ExplainerMethods.PYTORCH_GRAD_CAM_HIRES,
-            ExplainerMethods.PYTORCH_GRAD_CAM_ELEMENTWISE,
-            ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS,
-            ExplainerMethods.PYTORCH_GRAD_CAM_X,
             ExplainerMethods.PYTORCH_GRAD_CAM_ABLATION,
-            ExplainerMethods.PYTORCH_GRAD_CAM_SCORE,
             ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN,
             ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN_GRAD,
-            ExplainerMethods.PYTORCH_GRAD_CAM_LAYER,
+            ExplainerMethods.PYTORCH_GRAD_CAM_ELEMENTWISE,
             ExplainerMethods.PYTORCH_GRAD_CAM_FULL,
+            ExplainerMethods.PYTORCH_GRAD_CAM_HIRES,
             ExplainerMethods.PYTORCH_GRAD_CAM_KPCA,
+            ExplainerMethods.PYTORCH_GRAD_CAM_LAYER,
+            ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS,
+            ExplainerMethods.PYTORCH_GRAD_CAM_SCORE,
+            ExplainerMethods.PYTORCH_GRAD_CAM_X,
         ]
 
 
 @unique
 class ExplainerMetrics(StrEnum):
-    QUANTUS_FAITHFULNESS_SUFFICIENCY = "metric.quantus.faithfulness_sufficiency"
-    QUANTUS_FAITHFULNESS_INFIDELITY = "metric.quantus.faithfulness_infidelity"
-    QUANTUS_FAITHFULNESS_SELECTIVITY = "metric.quantus.faithfulness_selectivity"
-    QUANTUS_FAITHFULNESS_ESTIMATE = "metric.quantus.faithfulness_estimate"
-    QUANTUS_ROBUSTNESS_MAX_SENSITIVITY = "metric.quantus.robustness_max_sensitivity"
-    QUANTUS_ROBUSTNESS_AVG_SENSITIVITY = "metric.quantus.robustness_avg_sensitivity"
-    QUANTUS_ROBUSTNESS_CONSISTENCY = "metric.quantus.robustness_consistency"
-    QUANTUS_AXIOMATIC_NON_SENSITIVITY = "metric.quantus.axiomatic_non_sensitivity"
-    QUANTUS_FAITHFULNESS_CORRELATION = "metric.quantus.faithfulness_correlation"
-    QUANTUS_FAITHFULNESS_MONOTONICITY = "metric.quantus.faithfulness_monotonicity"
-    QUANTUS_FAITHFULNESS_MONOTONICITY_CORRELATION = (
-        "metric.quantus.faithfulness_monotonicity_correlation"
-    )
-    QUANTUS_FAITHFULNESS_SENSITIVITY_N = "metric.quantus.faithfulness_sensitivity_n"
-    QUANTUS_ROBUSTNESS_RELATIVE_INPUT_STABILITY = (
-        "metric.quantus.robustness_relative_input_stability"
-    )
-    QUANTUS_ROBUSTNESS_RELATIVE_OUTPUT_STABILITY = (
-        "metric.quantus.robustness_relative_output_stability"
-    )
-    QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE = (
-        "metric.quantus.robustness_local_lipschitz_estimate"
-    )
-    QUANTUS_ROBUSTNESS_CONTINUITY = "metric.quantus.robustness_continuity"
-    QUANTUS_FAITHFULNESS_ROAD = "metric.quantus.faithfulness_road"
-    QUANTUS_FAITHFULNESS_IROF = "metric.quantus.faithfulness_irof"
-    QUANTUS_FAITHFULNESS_PIXEL_FLIPPING = "metric.quantus.faithfulness_pixel_flipping"
-    QUANTUS_COMPLEXITY_SPARSENESS = "metric.quantus.complexity_sparseness"
-    QUANTUS_FAITHFULNESS_REGION_PERTURBATION = (
-        "metric.quantus.faithfulness_region_perturbation"
-    )
-
-    QUANTUS_RANDOMISATION_RANDOM_LOGIT = "metric.quantus.randomisation_random_logit"
-    QUANTUS_RANDOMISATION_EFFICIENT_MPRT = "metric.quantus.randomisation_efficient_mprt"
-    QUANTUS_RANDOMISATION_MPRT = "metric.quantus.randomisation_mprt"
-    QUANTUS_COMPLEXITY_EFFECTIVE = "metric.quantus.complexity_effective"
+    CAPTUM_INFIDELITY = "metric.captum.infidelity"
     PYTORCH_GRADCAM_ROAD_MOST_RELEVANT_FIRST = (
         "metric.pytorch.gradcam_road_most_relevant_first"
     )
@@ -211,15 +176,48 @@ class ExplainerMetrics(StrEnum):
         "metric.pytorch.gradcam_road_least_relevant_first"
     )
     QUANTUS_AXIOMATIC_COMPLETENESS = "metric.quantus.axiomatic_completeness"
-    # TODO: Implement the following
-    CAPTUM_INFIDELITY = "metric.captum.infidelity"
-    CAPTUM_SENSITIVITY = "metric.captum.sensitivity"
+    QUANTUS_AXIOMATIC_NON_SENSITIVITY = "metric.quantus.axiomatic_non_sensitivity"
+    QUANTUS_COMPLEXITY_EFFECTIVE = "metric.quantus.complexity_effective"
+    QUANTUS_COMPLEXITY_SPARSENESS = "metric.quantus.complexity_sparseness"
+    QUANTUS_FAITHFULNESS_CORRELATION = "metric.quantus.faithfulness_correlation"
+    QUANTUS_FAITHFULNESS_ESTIMATE = "metric.quantus.faithfulness_estimate"
+    QUANTUS_FAITHFULNESS_INFIDELITY = "metric.quantus.faithfulness_infidelity"
+    QUANTUS_FAITHFULNESS_IROF = "metric.quantus.faithfulness_irof"
+    QUANTUS_FAITHFULNESS_MONOTONICITY_CORRELATION = (
+        "metric.quantus.faithfulness_monotonicity_correlation"
+    )
+    QUANTUS_FAITHFULNESS_MONOTONICITY = "metric.quantus.faithfulness_monotonicity"
+    QUANTUS_FAITHFULNESS_PIXEL_FLIPPING = "metric.quantus.faithfulness_pixel_flipping"
+    QUANTUS_FAITHFULNESS_REGION_PERTURBATION = (
+        "metric.quantus.faithfulness_region_perturbation"
+    )
+    QUANTUS_FAITHFULNESS_ROAD = "metric.quantus.faithfulness_road"
+    QUANTUS_FAITHFULNESS_SELECTIVITY = "metric.quantus.faithfulness_selectivity"
+    QUANTUS_FAITHFULNESS_SUFFICIENCY = "metric.quantus.faithfulness_sufficiency"
+    QUANTUS_FAITHFULNESS_SENSITIVITY_N = "metric.quantus.faithfulness_sensitivity_n"
+    QUANTUS_RANDOMISATION_EFFICIENT_MPRT = "metric.quantus.randomisation_efficient_mprt"
+    QUANTUS_RANDOMISATION_MPRT = "metric.quantus.randomisation_mprt"
+    QUANTUS_RANDOMISATION_RANDOM_LOGIT = "metric.quantus.randomisation_random_logit"
 
+    QUANTUS_ROBUSTNESS_AVG_SENSITIVITY = "metric.quantus.robustness_avg_sensitivity"
+    QUANTUS_ROBUSTNESS_CONSISTENCY = "metric.quantus.robustness_consistency"
+    QUANTUS_ROBUSTNESS_CONTINUITY = "metric.quantus.robustness_continuity"
+    QUANTUS_ROBUSTNESS_MAX_SENSITIVITY = "metric.quantus.robustness_max_sensitivity"
+    QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE = (
+        "metric.quantus.robustness_local_lipschitz_estimate"
+    )
+    QUANTUS_ROBUSTNESS_RELATIVE_INPUT_STABILITY = (
+        "metric.quantus.robustness_relative_input_stability"
+    )
+    QUANTUS_ROBUSTNESS_RELATIVE_OUTPUT_STABILITY = (
+        "metric.quantus.robustness_relative_output_stability"
+    )
+    # TODO: Implement the following
     # Not supported for now
+    QUANTUS_AXIOMATIC_INPUT_INVARIANCE = "metric.quantus.axiomatic_input_invariance"
     QUANTUS_LOCALISATION_ATTRIBUTION = "metric.quantus.localisation_attribution"
     QUANTUS_LOCALISATION_AUC = "metric.quantus.localisation_auc"
     QUANTUS_LOCALISATION_FOCUS = "metric.quantus.localisation_focus"
-    QUANTUS_AXIOMATIC_INPUT_INVARIANCE = "metric.quantus.axiomatic_input_invariance"
     QUANTUS_LOCALISATION_POINTING_GAME = "metric.quantus.localisation_pointing_game"
     QUANTUS_ROBUSTNESS_RELATIVE_REPRESENTATION_STABILITY = (
         "metric.quantus.robustness_relative_representation_stability"
@@ -234,6 +232,7 @@ class ExplainerMetrics(StrEnum):
     QUANTUS_LOCALISATION_TOP_K_INTERSECTION = (
         "metric.quantus.localisation_top_k_intersection"
     )
+    CAPTUM_SENSITIVITY = "metric.captum.sensitivity"
 
 
 @unique

@@ -1,3 +1,4 @@
+import gzip
 import pickle
 import random
 from logging import DEBUG
@@ -88,7 +89,9 @@ class Metric:
                 loader, sample_size, one_per_class
             )
         else:
-            raise Exception("Direct input of x_batch currently not implemented")
+            raise NotImplementedError(
+                "Direct input of x_batch currently not implemented"
+            )
         call_kwargs = {
             "model": self.model,
             "x_batch": x_batch,
@@ -243,6 +246,35 @@ class Metric:
                     self.model,
                     return_visualization=False,
                 )
+            case ExplainerMetrics.CAPTUM_INFIDELITY:
+                from captum.metrics import infidelity
+
+                attribution = self._explainer_func_callable(
+                    self.model,
+                    x_batch,
+                    y_batch,
+                    x_background=x_background,
+                    y_background=y_background,
+                )
+                # Add padding to attribution because captum requires attribution and input to be the same shape
+                padding = np.zeros((10, 1, 32, 32))
+                attribution = np.append(
+                    np.append(attribution, padding, axis=1), padding, axis=1
+                )
+                result = (
+                    infidelity(
+                        forward_func=self.model.to(self.device),
+                        inputs=torch.from_numpy(x_batch).to(self.device),
+                        attributions=torch.from_numpy(attribution).to(self.device),
+                        target=torch.from_numpy(y_batch).to(self.device),
+                        **kwargs,
+                    )
+                    .detach()
+                    .cpu()
+                    .numpy()
+                )
+            case ExplainerMetrics.CAPTUM_SENSITIVITY:
+                raise MetricNotImplemented
             case _:
                 raise MetricNotImplemented
         self.history.append({"metric": metric, "result": result})
@@ -294,20 +326,29 @@ class Metric:
         log(DEBUG, f"[Metric] Save Metric: {filepath}")
         if not filepath.parent.exists():
             raise DirectoryNotFoundError
+        store_method = open
+        if compressed:
+            store_method = gzip.open
+            filepath = filepath.parent / (filepath.name + ".gz")
 
-        with open(filepath, "wb") as outp:
+        with store_method(filepath, "wb") as outp:
             pickle.dump(metric, outp, pickle.HIGHEST_PROTOCOL)
         log(DEBUG, "[Metric] Save Metric: Completed")
 
     def save_last(self, filepath: Path, compressed: bool = False):
         assert len(self.history) >= 1
-        self.save(self.history[-1]["result"], filepath)
+        self.save(self.history[-1]["result"], filepath, compressed)
 
     def save_history(self, filepath: Path, compressed: bool = False):
         log(DEBUG, f"[Metric] Save History: {filepath}")
         if not filepath.parent.exists():
             raise DirectoryNotFoundError
 
-        with open(filepath, "wb") as outp:
+        store_method = open
+        if compressed:
+            store_method = gzip.open
+            filepath = filepath.parent / (filepath.name + ".gz")
+
+        with store_method(filepath, "wb") as outp:
             pickle.dump(self.history, outp, pickle.HIGHEST_PROTOCOL)
         log(DEBUG, "[Metric] Save History: Completed")
