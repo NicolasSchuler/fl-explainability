@@ -9,9 +9,13 @@ import quantus
 import torch
 from flwr.common import log
 
-from fl_explainer.common import ExplainerMetrics
+from fl_explainer.common import ExplainerMethods, ExplainerMetrics
 from fl_explainer.constants import BACKGROUND_SIZE
-from fl_explainer.exceptions import DirectoryNotFoundError, MetricNotImplemented
+from fl_explainer.exceptions import (
+    DirectoryNotFoundError,
+    MetricNotImplemented,
+    NotSupported,
+)
 from fl_explainer.task import cifar10_classes, pytorch_transforms
 from fl_explainer.utils import cleanup
 
@@ -97,7 +101,7 @@ class Metric:
             },
         }
         if a_batch is not None:
-            # TODO: Implemented
+            # TODO: Implement
             raise NotImplementedError
         result = None
         match metric:
@@ -192,7 +196,8 @@ class Metric:
                     quantus.RelativeRepresentationStability(**kwargs)(**call_kwargs)
                 )
             case ExplainerMetrics.PYTORCH_GRADCAM_ROAD_MOST_RELEVANT_FIRST:
-                # TODO: Will error, if not supplied with correct explainer
+                if self.explainer.method not in ExplainerMethods.get_gradcam_methods():
+                    raise NotSupported
                 from pytorch_grad_cam.metrics.road import ROADMostRelevantFirst
 
                 cam_metric = ROADMostRelevantFirst(percentile=75)
@@ -215,7 +220,8 @@ class Metric:
                     return_visualization=False,
                 )
             case ExplainerMetrics.PYTORCH_GRADCAM_ROAD_LEAST_RELEVANT_FIRST:
-                # TODO: Will error, if not supplied with correct explainer
+                if self.explainer.method not in ExplainerMethods.get_gradcam_methods():
+                    raise NotSupported
                 from pytorch_grad_cam.metrics.road import ROADLeastRelevantFirst
 
                 cam_metric = ROADLeastRelevantFirst(percentile=75)

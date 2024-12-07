@@ -148,6 +148,23 @@ class ExplainerMethods(StrEnum):
             case _:
                 raise ExplainerNotImplemented
 
+    @classmethod
+    def get_gradcam_methods(cls):
+        return [
+            ExplainerMethods.PYTORCH_GRAD_CAM,
+            ExplainerMethods.PYTORCH_GRAD_CAM_HIRES,
+            ExplainerMethods.PYTORCH_GRAD_CAM_ELEMENTWISE,
+            ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS,
+            ExplainerMethods.PYTORCH_GRAD_CAM_X,
+            ExplainerMethods.PYTORCH_GRAD_CAM_ABLATION,
+            ExplainerMethods.PYTORCH_GRAD_CAM_SCORE,
+            ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN,
+            ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN_GRAD,
+            ExplainerMethods.PYTORCH_GRAD_CAM_LAYER,
+            ExplainerMethods.PYTORCH_GRAD_CAM_FULL,
+            ExplainerMethods.PYTORCH_GRAD_CAM_KPCA,
+        ]
+
 
 @unique
 class ExplainerMetrics(StrEnum):
@@ -187,17 +204,16 @@ class ExplainerMetrics(StrEnum):
     QUANTUS_RANDOMISATION_EFFICIENT_MPRT = "metric.quantus.randomisation_efficient_mprt"
     QUANTUS_RANDOMISATION_MPRT = "metric.quantus.randomisation_mprt"
     QUANTUS_COMPLEXITY_EFFECTIVE = "metric.quantus.complexity_effective"
-
-    QUANTUS_AXIOMATIC_COMPLETENESS = "metric.quantus.axiomatic_completeness"
-    # TODO: Implement the following
-    CAPTUM_INFIDELITY = "metric.captum.infidelity"
-    CAPTUM_SENSITIVITY = "metric.captum.sensitivity"
     PYTORCH_GRADCAM_ROAD_MOST_RELEVANT_FIRST = (
         "metric.pytorch.gradcam_road_most_relevant_first"
     )
     PYTORCH_GRADCAM_ROAD_LEAST_RELEVANT_FIRST = (
         "metric.pytorch.gradcam_road_least_relevant_first"
     )
+    QUANTUS_AXIOMATIC_COMPLETENESS = "metric.quantus.axiomatic_completeness"
+    # TODO: Implement the following
+    CAPTUM_INFIDELITY = "metric.captum.infidelity"
+    CAPTUM_SENSITIVITY = "metric.captum.sensitivity"
 
     # Not supported for now
     QUANTUS_LOCALISATION_ATTRIBUTION = "metric.quantus.localisation_attribution"

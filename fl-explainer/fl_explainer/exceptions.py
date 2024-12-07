@@ -16,3 +16,7 @@ class ExplainerUnsupported(Exception):
 
 class MetricNotImplemented(Exception):
     pass
+
+
+class NotSupported(Exception):
+    pass

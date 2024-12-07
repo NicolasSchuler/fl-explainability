@@ -16,6 +16,7 @@ class Explainer(ABC):
         class ConcreteExplainer(Explainer):
             def __init__(self, method, kwargs):
                 self.__dict__.update(kwargs)
+                self.method = method
                 self.explain = method.get_calculate_func()
 
             def explain(self, net, loader, device: torch.device) -> Explanation:
