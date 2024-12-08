@@ -1,7 +1,7 @@
 from functools import partial
 from logging import INFO
 from pathlib import Path
-from typing import List
+from typing import Dict, List
 
 import numpy as np
 import quantus
@@ -43,11 +43,11 @@ class FlowerClient(Client):
     def __init__(
         self,
         context: Context,
-        net,
+        net: torch.nn.Module,
         device: torch.device,
         explainer_methods: List[ExplainerMethods],
         explainer_metrics: List[ExplainerMetrics],
-        explainer_metrics_kwargs,
+        explainer_metrics_kwargs: Dict[ExplainerMetrics, dict],
     ):
         self.device = device
         self.client_state = context.state
@@ -58,6 +58,7 @@ class FlowerClient(Client):
         self.local_epochs = int(context.run_config["local-epochs"])
         self.batch_size = int(context.run_config["batch-size"])
         self.store_model = bool(context.run_config["save-client-model"])
+        self.store_explanations = bool(context.run_config["store-explanations"])
 
         self.trainloader, self.valloader = load_data(
             self.partition_id, self.num_partitions, self.batch_size
@@ -67,7 +68,7 @@ class FlowerClient(Client):
         self.explainer_metrics = explainer_metrics
         self.explainer_metrics_kwargs = explainer_metrics_kwargs
 
-    def fit(self, ins: FitIns):
+    def fit(self, ins: FitIns) -> FitRes:
         log(INFO, f"[Client {self.partition_id}] fit, config: {ins.config}")
 
         parameters_original = ins.parameters
@@ -110,7 +111,6 @@ class FlowerClient(Client):
         )
 
         valloader = load_validation_data(self.num_partitions)
-        # TODO: Fix double explainer if metric
         if self.explainer_methods:
             for method in self.explainer_methods:
                 # Generate Explanations
@@ -118,33 +118,21 @@ class FlowerClient(Client):
                     INFO,
                     f"[Client: {self.partition_id}] explanation={method}, in Round {server_round}",
                 )
-                explanation_path = Path(
-                    RESULT_PATH
-                    / f"local.client.{self.partition_id}.round.{server_round}.{method}"
-                )
+
                 explainer = Explainer.create_explainer(method)
-                # explanation = explainer.explain(self.net, valloader, self.device)
-                # explanation.save(explanation_path, True)
+                if self.store_explanations:
+                    explanation_path = Path(
+                        RESULT_PATH
+                        / f"local.client.{self.partition_id}.round.{server_round}.{method}"
+                    )
+                    explanation = explainer.explain(self.net, valloader, self.device)
+                    explanation.save(explanation_path, True)
 
                 # Explainer metrics
                 if self.explainer_metrics:
                     for metric in self.explainer_metrics:
-                        log(
-                            INFO,
-                            f"[Client: {self.partition_id}] metric={metric}, in Round {server_round}",
-                        )
-                        metrics_kwargs = self.explainer_metrics_kwargs.pop(metric, {})
-                        metric_instance = Metric(self.net, self.device, explainer)
-                        metric_result = metric_instance.score(
-                            metric, valloader, **metrics_kwargs
-                        )
-                        log(
-                            INFO,
-                            f"[Client: {self.partition_id}] metric={metric}, in Round {server_round}, Result: {metric_result}",
-                        )
-                        metric_instance.save_last(
-                            RESULT_PATH
-                            / f"local.client.{self.partition_id}.round.{server_round}.{metric}",
+                        self._calculate_metric(
+                            metric, explainer, server_round, valloader
                         )
                 cleanup()
 
@@ -169,12 +157,37 @@ class FlowerClient(Client):
             metrics={"accuracy": float(accuracy)},
         )
 
-    def _save_validation_results(self, val_labels, val_predictions, server_round):
+    def _save_validation_results(self, val_labels, val_predictions, server_round: int):
         np.savez_compressed(
             RESULT_PATH
             / f"local.client.{self.partition_id}.round.{server_round}.validation",
             val_labels=val_labels,
             val_predictions=val_predictions,
+        )
+
+    def _calculate_metric(
+        self,
+        metric: ExplainerMetrics,
+        explainer: Explainer,
+        server_round: int,
+        valloader,
+    ):
+        log(
+            INFO,
+            f"[Client: {self.partition_id}] metric={metric}, in Round {server_round}",
+        )
+        metrics_kwargs = self.explainer_metrics_kwargs.pop(metric, {})
+        metric_instance = Metric(self.net, self.device, explainer)
+        metric_result = metric_instance.score(
+            metric, valloader, one_per_class=True, **metrics_kwargs
+        )
+        log(
+            INFO,
+            f"[Client: {self.partition_id}] metric={metric}, in Round {server_round}, Result: {metric_result}",
+        )
+        metric_instance.save_last(
+            RESULT_PATH
+            / f"local.client.{self.partition_id}.round.{server_round}.{metric}",
         )
 
     def get_parameters(self, ins: GetParametersIns) -> GetParametersRes:
@@ -197,12 +210,12 @@ class FlowerClient(Client):
 def client_fn(context: Context):
     device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
     net = get_model()
-    explainer_methods = [
-        # ExplainerMethods.CAPTUM_SALIENCY,
+    explainer_methods: List[ExplainerMethods] = [
+        ExplainerMethods.CAPTUM_SALIENCY,
         # ExplainerMethods.CAPTUM_DEEPLIFT_SHAP,
         # ExplainerMethods.CAPTUM_GRADIENT_SHAP,
         # ExplainerMethods.SHAP_GRADIENT_EXPLAINER,
-        ExplainerMethods.PYTORCH_GRAD_CAM,
+        # ExplainerMethods.PYTORCH_GRAD_CAM,
         # ExplainerMethods.PYTORCH_GRAD_CAM_ELEMENTWISE,
         # ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS,
         # ExplainerMethods.PYTORCH_GRAD_CAM_X,
@@ -218,8 +231,8 @@ def client_fn(context: Context):
         # ExplainerMethods.CAPTUM_INTEGRATED_GRADIENTS,
         # ExplainerMethods.CAPTUM_GUIDED_GRADCAM,
     ]
-    explainer_metrics = [
-        # ExplainerMetrics.QUANTUS_FAITHFULNESS_SUFFICIENCY,
+    explainer_metrics: List[ExplainerMetrics] = [
+        ExplainerMetrics.QUANTUS_FAITHFULNESS_SUFFICIENCY,
         # ExplainerMetrics.QUANTUS_FAITHFULNESS_INFIDELITY,
         # ExplainerMetrics.QUANTUS_FAITHFULNESS_SELECTIVITY,
         # ExplainerMetrics.QUANTUS_ROBUSTNESS_MAX_SENSITIVITY,
@@ -252,7 +265,7 @@ def client_fn(context: Context):
         # ExplainerMetrics.PYTORCH_GRADCAM_ROAD_LEAST_RELEVANT_FIRST,
         # ExplainerMetrics.CAPTUM_INFIDELITY,
     ]
-    explainer_metrics_kwargs = {
+    explainer_metrics_kwargs: Dict[ExplainerMetrics, dict] = {
         ExplainerMetrics.QUANTUS_FAITHFULNESS_SUFFICIENCY: {
             "threshold": 0.6,
             "distance_func": "seuclidean",  # see scipy

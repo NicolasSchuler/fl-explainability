@@ -1,6 +1,7 @@
 from functools import lru_cache
 from logging import DEBUG
 
+import torch
 from flwr.common import log
 from torch import nn
 from torchvision.models import efficientnet_v2_s
@@ -9,7 +10,7 @@ from fl_explainer.task import cifar10_classes
 
 
 @lru_cache(1)
-def get_model():
+def get_model() -> torch.nn.Module:
     log(DEBUG, "[Model] Get Model")
     model = efficientnet_v2_s(weights="IMAGENET1K_V1", progress=False)
     n_features = model.features[-1].out_channels

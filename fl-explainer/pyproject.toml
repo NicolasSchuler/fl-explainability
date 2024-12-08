@@ -38,6 +38,7 @@ min-available-clients = 2
 batch-size = 128
 save-client-model = false
 save-global-model = false
+store-explanations = false
 
 [tool.flwr.federations]
 default = "local-simulation"
