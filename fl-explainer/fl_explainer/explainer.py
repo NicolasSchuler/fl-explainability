@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from typing import Callable
 
 import torch
 
@@ -9,6 +10,20 @@ from fl_explainer.explanation import Explanation
 class Explainer(ABC):
     @abstractmethod
     def explain(self, net, loader, device: torch.device) -> Explanation:
+        pass
+
+    @abstractmethod
+    def explain_with_input(
+        self, net, device, x_batch, y_batch, x_background, y_background
+    ) -> Explanation:
+        pass
+
+    @abstractmethod
+    def _get_explainer_func(self) -> Callable:
+        pass
+
+    @abstractmethod
+    def _get_explainer_method(self) -> ExplainerMethods:
         pass
 
     @staticmethod
@@ -24,7 +39,7 @@ class Explainer(ABC):
 
             def explain_with_input(
                 self,
-                net,
+                net: torch.nn.Module,
                 device: torch.device,
                 x_batch,
                 y_batch,
@@ -37,5 +52,8 @@ class Explainer(ABC):
 
             def _get_explainer_func(self):
                 return self.explain
+
+            def _get_explainer_method(self) -> ExplainerMethods:
+                return self.method
 
         return ConcreteExplainer(method, method_kwargs)

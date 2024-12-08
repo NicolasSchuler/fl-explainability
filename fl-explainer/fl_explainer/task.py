@@ -151,28 +151,6 @@ def set_weights(net, parameters):
     net.load_state_dict(state_dict, strict=True)
 
 
-def module2traced(module, inputs):
-    handles, modules = [], []
-
-    def trace(module, inputs, outputs):
-        modules.append(module)
-
-    def traverse(module):
-        for m in module.children():
-            traverse(m)  # recursion is love
-        is_leaf = len(list(module.children())) == 0
-        if is_leaf:
-            handles.append(module.register_forward_hook(trace))
-
-    traverse(module)
-
-    _ = module(inputs)
-
-    [h.remove() for h in handles]
-
-    return modules
-
-
 def test_validation_prediction(net, valloader, device):
     net.eval()
     with torch.no_grad():

@@ -1,6 +1,6 @@
-from logging import INFO
+from logging import DEBUG, INFO
 from pathlib import Path
-from typing import List, Type, Union
+from typing import Callable, Dict, List, Type, Union
 
 import numpy as np
 import torch
@@ -19,10 +19,18 @@ from flwr.server.client_manager import ClientManager
 from flwr.server.client_proxy import ClientProxy
 from flwr.server.strategy import FedAvg, Strategy
 
-from fl_explainer.common import ExplainerMethods
+from fl_explainer.common import ExplainerMethods, ExplainerMetrics
 from fl_explainer.constants import RESULT_PATH
 from fl_explainer.explainer import Explainer
+from fl_explainer.metrics import Metric
 from fl_explainer.models import get_model
+from fl_explainer.settings import (
+    device,
+    explainer_methods,
+    explainer_methods_kwargs,
+    explainer_metrics,
+    explainer_metrics_kwargs,
+)
 from fl_explainer.task import (
     get_weights,
     load_validation_data,
@@ -35,17 +43,15 @@ from fl_explainer.utils import cleanup, save_model
 def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
     class ExplainerStrategy(adapted_strategy):
         def __init__(self, *pos_args, **kwargs):
-            self.context = kwargs.pop("context")
-            self.explainer_methods: List[ExplainerMethods] = kwargs.pop(
-                "explainer_methods", []
-            )
-            self.store_model = bool(self.context.run_config["save-global-model"])
-            self.explainer_methods_kwargs = kwargs.pop("explainer_methods_kwargs", {})
-            self.explainer_methods_metrics = kwargs.pop("explainer_methods_metrics", {})
-            self.model = kwargs.pop("model")
-            self.device: torch.device = torch.device(
-                "cuda:0" if torch.cuda.is_available() else "cpu"
-            )
+            self.context: Context = kwargs.pop("context")
+            self.explainer_methods: List[ExplainerMethods] = kwargs.pop("explainer_methods", [])
+            self.explainer_methods_kwargs: Dict[ExplainerMethods, Dict] = kwargs.pop("explainer_methods_kwargs", {})
+            self.store_model: bool = bool(self.context.run_config["save-global-model"])
+            self.store_explanations = bool(self.context.run_config["store-global-explanations"])
+            self.explainer_metrics: List[ExplainerMetrics] = kwargs.pop("explainer_metrics", [])
+            self.explainer_metrics_kwargs: Dict[ExplainerMethods, Dict] = kwargs.pop("explainer_metrics_kwargs", {})
+            self.model: Callable = kwargs.pop("model")
+            self.device: torch.device = kwargs.pop("device")
             self.number_partitions: Union[int, None] = None
             super().__init__(*pos_args, **kwargs)
 
@@ -58,33 +64,26 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                 # Load model
                 net = self.model()
                 set_weights(net, parameters_ndarrays)
-                net.to(self.device)  # pyright: ignore[reportFunctionMemberAccess]
-                num_clients = int(
-                    self.context.state.configs_records["config"]["num-clients"]
-                )
-                # Start evaluation
+                net.to(self.device)
+                num_clients = int(self.context.state.configs_records["config"]["num-clients"])
+                # Start evaluation on validation set
                 valloader = load_validation_data(num_clients)
+                val_labels, val_predictions = test_validation_prediction(net, valloader, self.device)
+                self._save_validation_results(val_labels, val_predictions, server_round)
 
                 if self.explainer_methods:
                     for method in self.explainer_methods:
-                        log(INFO, f"[Global] evaluate, explanation with: {method}")
-                        explanation_path = (
-                            RESULT_PATH / f"global.round.{server_round}.{method}"
-                        )
-                        explainer = Explainer.create_explainer(
-                            method, self.explainer_methods_kwargs.pop(method, {})
-                        )
-                        explanation = explainer.explain(net, valloader, self.device)
-                        explanation.save(explanation_path, True)
+                        log(INFO, f"[Global] evaluate, explanation with: {method}, in Round {server_round}")
+                        explainer = Explainer.create_explainer(method, **self.explainer_methods_kwargs.get(method, {}))
+                        if self.store_explanations:
+                            explanation_path = RESULT_PATH / f"global.round.{server_round}.{method}"
+                            explanation = explainer.explain(net, valloader, self.device)
+                            explanation.save(explanation_path, True)
+                        if self.explainer_metrics:
+                            for metric in self.explainer_metrics:
+                                self._calculate_metric(net, metric, explainer, server_round, valloader)
                         cleanup()
-                val_labels, val_predictions = test_validation_prediction(
-                    net, valloader, self.device
-                )
-                np.savez_compressed(
-                    RESULT_PATH / f"global.round.{server_round}.validation",
-                    val_labels=val_labels,
-                    val_predictions=val_predictions,
-                )
+
                 if self.store_model:
                     save_model(net, model_path)
 
@@ -105,9 +104,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             client_manager: ClientManager,
         ) -> list[tuple[ClientProxy, EvaluateIns]]:
             self._set_number_clients(client_manager.num_available())
-            eval_ins = super().configure_evaluate(
-                server_round, parameters, client_manager
-            )
+            eval_ins = super().configure_evaluate(server_round, parameters, client_manager)
             # Pass server_round to clients
             for _, ins in eval_ins:
                 ins.config.update({"server_round": server_round})
@@ -122,6 +119,29 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             # Set number of clients
             self._set_number_clients(client_manager.num_available())
             return super().configure_fit(server_round, parameters, client_manager)
+
+        def _save_validation_results(self, val_labels, val_predictions, server_round):
+            np.savez_compressed(
+                RESULT_PATH / f"global.round.{server_round}.validation",
+                val_labels=val_labels,
+                val_predictions=val_predictions,
+            )
+
+        def _calculate_metric(self, net, metric, explainer, server_round, valloader):
+            log(
+                INFO,
+                f"[Global] metric={metric}, in Round {server_round}",
+            )
+            metrics_kwargs = self.explainer_metrics_kwargs.get(metric, {})
+            metric_instance = Metric(net, self.device, explainer)
+            metric_result = metric_instance.score(metric, valloader, one_per_class=True, **metrics_kwargs)
+            log(
+                DEBUG,
+                f"[Global] metric={metric}, in Round {server_round}, Result: {metric_result}",
+            )
+            metric_instance.save_last(
+                RESULT_PATH / f"global.round.{server_round}.{metric}",
+            )
 
     return ExplainerStrategy
 
@@ -141,15 +161,15 @@ def server_fn(context: Context):
     strategy = ExplainerStrategy(
         context=context,
         model=get_model,
+        device=device,
         fraction_fit=fraction_fit,
         fraction_evaluate=fraction_evaluate,
         min_available_clients=min_available_clients,
         initial_parameters=parameters,
-        explainer_methods=[
-            # ExplainerMethods.CAPTUM_SALIENCY,
-            # ExplainerMethods.CAPTUM_DEEPLIFT_SHAP,
-            # ExplainerMethods.SHAP_GRADIENT_EXPLAINER,
-        ],
+        explainer_methods=explainer_methods,
+        explainer_methods_kwargs=explainer_methods_kwargs,
+        explainer_metrics=explainer_metrics,
+        explainer_metrics_kwargs=explainer_metrics_kwargs,
     )  # type: ignore
     config = ServerConfig(num_rounds=num_rounds)
 

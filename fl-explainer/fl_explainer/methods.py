@@ -1,5 +1,4 @@
 import random
-import warnings
 from typing import Any, Tuple
 
 import numpy as np
@@ -98,8 +97,7 @@ def calc_shap_deepexplainer(
     background_images=None,
     background_labels=None,
 ):
-    warnings.warn("deprecated", DeprecationWarning)
-    exit()
+    raise NotImplementedError
 
 
 @timeit
@@ -690,8 +688,7 @@ def calc_pytorch_gradcam_deep(
     background_images=None,
     background_labels=None,
 ):
-    warnings.warn("deprecated", DeprecationWarning)
-    exit()
+    raise NotImplementedError
 
 
 @timeit

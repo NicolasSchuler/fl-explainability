@@ -17,18 +17,24 @@ from fl_explainer.exceptions import (
     MetricNotImplemented,
     NotSupported,
 )
+from fl_explainer.explainer import Explainer
 from fl_explainer.task import cifar10_classes, pytorch_transforms
 from fl_explainer.utils import cleanup
 
 
 class Metric:
-    def __init__(self, model, device, explainer):
+    def __init__(
+        self, model: torch.nn.Module, device: torch.device, explainer: Explainer
+    ):
         self.model = model.to(device)
         self.device = device
         self.explainer = explainer
         self.history = []
 
-    def _explainer_func_callable(self, model, inputs, targets, **kwargs):
+    def _explainer_func_callable(
+        self, model: torch.nn.Module, inputs, targets, **kwargs
+    ):
+        # TODO: Only AttributionExplanation are supported for now.
         cleanup()
         log(DEBUG, f"[Metric] Input Shape: {inputs.shape}")
         log(DEBUG, f"[Metric] Target Shape: {targets.shape}")
@@ -41,17 +47,17 @@ class Metric:
             torch.from_numpy(kwargs["y_background"]),
         )
 
-        attribution = result.attribution
+        attribution = result.attribution  # pyright: ignore
         log(DEBUG, f"[Metric] Attribution Shape: {attribution.shape}")
-        if result.attribution.ndim == 5:
+        if result.attribution.ndim == 5:  # pyright: ignore
             # SHAP Library case -> Gives per class attribution samples x class x channel x width x height
-            predictions_index = result.attribution_predictions.argmax(axis=1)
+            predictions_index = result.attribution_predictions.argmax(axis=1)  # pyright: ignore
             attribution = np.sum(  # Quantus requires only one dimension for attribution
                 np.transpose(
                     np.array(
                         [
-                            result.attribution[i][predictions_index[i]]
-                            for i in range(len(result.attribution))
+                            result.attribution[i][predictions_index[i]]  # pyright: ignore
+                            for i in range(len(result.attribution))  # pyright: ignore
                         ]
                     ),
                     axes=[0, 3, 1, 2],
@@ -59,10 +65,10 @@ class Metric:
                 axis=1,
                 keepdims=True,
             )
-        elif result.attribution.ndim == 3:
+        elif result.attribution.ndim == 3:  # pyright: ignore
             # Pytorch gradcam gives only single value back  and squeezes -> samples x width x height
             attribution = np.expand_dims(attribution, axis=1)
-        elif result.attribution.ndim == 4:
+        elif result.attribution.ndim == 4:  # pyright: ignore
             # swap color channel and Quantus requires only one dimension for attribution
             attribution = np.sum(
                 np.transpose(attribution, axes=[0, 3, 1, 2]), axis=1, keepdims=True
@@ -104,7 +110,7 @@ class Metric:
             },
         }
         if a_batch is not None:
-            # TODO: Implement
+            # TODO: Implement.
             raise NotImplementedError
         result = None
         match metric:
@@ -199,12 +205,14 @@ class Metric:
                     quantus.RelativeRepresentationStability(**kwargs)(**call_kwargs)
                 )
             case ExplainerMetrics.PYTORCH_GRADCAM_ROAD_MOST_RELEVANT_FIRST:
-                if self.explainer.method not in ExplainerMethods.get_gradcam_methods():
+                if (
+                    self.explainer._get_explainer_method()
+                    not in ExplainerMethods.get_gradcam_methods()
+                ):
                     raise NotSupported
                 from pytorch_grad_cam.metrics.road import ROADMostRelevantFirst
 
                 cam_metric = ROADMostRelevantFirst(percentile=75)
-                # TODO: Fix this Hack
                 inputs, attribution, targets = self.explainer._get_explainer_func()(
                     self.model,
                     None,
@@ -223,12 +231,14 @@ class Metric:
                     return_visualization=False,
                 )
             case ExplainerMetrics.PYTORCH_GRADCAM_ROAD_LEAST_RELEVANT_FIRST:
-                if self.explainer.method not in ExplainerMethods.get_gradcam_methods():
+                if (
+                    self.explainer._get_explainer_method()
+                    not in ExplainerMethods.get_gradcam_methods()
+                ):
                     raise NotSupported
                 from pytorch_grad_cam.metrics.road import ROADLeastRelevantFirst
 
                 cam_metric = ROADLeastRelevantFirst(percentile=75)
-                # TODO: Fix this Hack
                 inputs, attribution, targets = self.explainer._get_explainer_func()(
                     self.model,
                     None,
