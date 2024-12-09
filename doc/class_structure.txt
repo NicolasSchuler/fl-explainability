@@ -1,0 +1,58 @@
+Project-Structure:
+
+Net(nn.Module):
+    def forward(self, x: torch.Tensor) -> torch.Tensor
+
+FlowerClient(Client):
+
+    # init stuff
+    __init__(self, partition_id, net, trainloader, valloader)
+    
+    # send parameters
+    get_parameters(self, ins: GetParametersIns) -> GetParametersRes
+    
+    # train() and send parameters + metrics
+    fit(self, ins: FitIns) -> FitRes
+
+    # test() and send metrics
+    evaluate(self, ins: EvaluateIns) -> EvaluateRes
+
+FedSparse(FedAvg):
+    __init__(...)
+
+    evaluate(...)
+
+    aggregate_fit(...)
+
+# create clients
+client_fn(context: Context) -> Client
+
+# create server
+server_fn(context: Context) -> ServerAppComponents:
+
+# functions passed to strategy
+evaluate_fn # optional function for validation global (metrics) 
+on_fit_config # optional function for training configiguration on each round (will be send to client)
+on_evaluate_config # optional function for validation configuration (will be send to client)
+initial_parameters  # initializes model parameters for global model
+fit_metrics_aggregation_fn # optional function metrics aggregation after fit (global)
+evaluate_metrics_aggregation_fn # optional function metrics aggregation after evalation (global)
+
+# functions of strategy
+configure_fit # configuring upcoming round of training (selection of client and instructions for each client)
+aggregate_fit # aggregates result from clients after fit # Here also adding for checkpoint loading
+configure_evaluate # configuring upcoming round of evaluation (selection of clients and instructions for each client)
+aggregate_evaluate # aggregate result from clients after evaluate
+evaluate # evaluates model on server-side
+
+
+# common functions
+load_datasets(partition_id: int, num_partitions: int):
+get_parameters(net) -> List[np.ndarray]
+set_parameters(net, parameters: List[np.ndarray])
+train(net, trainloader, epochs: int)
+test(net, testloader)
+
+
+# runs the simulation
+run_simulation( server_app=server, client_app=client, num_supernodes=NUM_PARTITIONS, backend_config=backend_config,)
