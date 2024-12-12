@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from logging import DEBUG
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 from flwr.common import log
@@ -10,6 +11,10 @@ from fl_explainer.exceptions import DirectoryNotFoundError
 
 
 class Explanation(ABC):
+    # Performance Metric
+    start_time: Optional[float] = None
+    end_time: Optional[float] = None
+
     @abstractmethod
     def save(self, filepath: Path, compressed: bool):
         pass
@@ -40,11 +45,15 @@ class AttributionExplanation(Explanation):
         if compressed:
             store = np.savez_compressed
 
-        store(
-            filepath,
-            attribution=self.attribution,
-            test_images=self.test_images,
-            test_labels=self.test_labels,
-            attribution_predictions=self.attribution_predictions,
-        )
+        store_kwargs = {
+            "file": filepath,
+            "attribution": self.attribution,
+            "test_images": self.test_images,
+            "test_labels": self.test_labels,
+            "attribution_predictions": self.attribution_predictions,
+        }
+        if self.start_time and self.end_time:
+            store_kwargs["start_time"] = self.start_time
+            store_kwargs["end_time"] = self.end_time
+        store(**store_kwargs)
         log(DEBUG, f"[Explanation] Saved explanation to: {filepath}")

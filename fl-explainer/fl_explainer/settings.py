@@ -1,11 +1,10 @@
-from functools import partial
 from typing import Dict, List
 
 import quantus
 import torch
 
 from fl_explainer.common import ExplainerMethods, ExplainerMetrics
-from fl_explainer.utils import perturb_fn_random_noise
+from fl_explainer.utils import perturb_fn_random_noise, perturb_fn_squares
 
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 explainer_methods: List[ExplainerMethods] = [
@@ -31,7 +30,7 @@ explainer_methods: List[ExplainerMethods] = [
 ]
 explainer_methods_kwargs: Dict[ExplainerMethods, Dict] = {}
 explainer_metrics: List[ExplainerMetrics] = [
-    ExplainerMetrics.QUANTUS_FAITHFULNESS_SUFFICIENCY,
+    # ExplainerMetrics.QUANTUS_FAITHFULNESS_SUFFICIENCY,
     # ExplainerMetrics.QUANTUS_FAITHFULNESS_INFIDELITY,
     # ExplainerMetrics.QUANTUS_FAITHFULNESS_SELECTIVITY,
     # ExplainerMetrics.QUANTUS_ROBUSTNESS_MAX_SENSITIVITY,
@@ -48,7 +47,6 @@ explainer_metrics: List[ExplainerMetrics] = [
     # ExplainerMetrics.QUANTUS_ROBUSTNESS_RELATIVE_OUTPUT_STABILITY,
     # ExplainerMetrics.QUANTUS_FAITHFULNESS_IROF,
     # ExplainerMetrics.QUANTUS_FAITHFULNESS_ROAD,
-    # ExplainerMetrics.QUANTUS_AXIOMATIC_INPUT_INVARIANCE,
     # ExplainerMetrics.QUANTUS_COMPLEXITY_SPARSENESS,
     # ExplainerMetrics.QUANTUS_FAITHFULNESS_PIXEL_FLIPPING,
     # ExplainerMetrics.QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE,
@@ -62,7 +60,8 @@ explainer_metrics: List[ExplainerMetrics] = [
     # ExplainerMetrics.QUANTUS_LOCALISATION_POINTING_GAME,
     # ExplainerMetrics.PYTORCH_GRADCAM_ROAD_MOST_RELEVANT_FIRST,
     # ExplainerMetrics.PYTORCH_GRADCAM_ROAD_LEAST_RELEVANT_FIRST,
-    # ExplainerMetrics.CAPTUM_INFIDELITY,
+    ExplainerMetrics.CAPTUM_INFIDELITY,
+    ExplainerMetrics.CAPTUM_SENSITIVITY,
 ]
 explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
     ExplainerMetrics.QUANTUS_FAITHFULNESS_SUFFICIENCY: {
@@ -230,13 +229,13 @@ explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
     },
     ExplainerMetrics.QUANTUS_LOCALISATION_POINTING_GAME: {},
     ExplainerMetrics.CAPTUM_INFIDELITY: {
-        "perturb_func": partial(perturb_fn_random_noise, device=device),
-        "n_perturb_samples": 10,
-        "normalize": False,
+        "perturb_func": perturb_fn_squares,
+        "n_perturb_samples": 100,
+        "normalize": True,
     },
     ExplainerMetrics.CAPTUM_SENSITIVITY: {
-        "perturb_func": partial(perturb_fn_random_noise, device=device),
-        "n_perturb_samples": 10,
+        "perturb_func": perturb_fn_random_noise,
+        "n_perturb_samples": 100,
         "norm_ord": "fro",
     },
 }

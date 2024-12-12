@@ -9,6 +9,7 @@ from flwr.common import (
     Context,
     EvaluateIns,
     FitIns,
+    MetricsRecord,
     Parameters,
     log,
     ndarrays_to_parameters,
@@ -44,6 +45,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
     class ExplainerStrategy(adapted_strategy):
         def __init__(self, *pos_args, **kwargs):
             self.context: Context = kwargs.pop("context")
+            self.set_server_state()
             self.explainer_methods: List[ExplainerMethods] = kwargs.pop("explainer_methods", [])
             self.explainer_methods_kwargs: Dict[ExplainerMethods, Dict] = kwargs.pop("explainer_methods_kwargs", {})
             self.store_model: bool = bool(self.context.run_config["save-global-model"])
@@ -55,6 +57,12 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             self.number_partitions: Union[int, None] = None
             super().__init__(*pos_args, **kwargs)
 
+        def set_server_state(self):
+            log(DEBUG, self.context)
+            if "model-transfer-sizes" not in self.context.state.metrics_records:
+                model_transfer_sizes_metric = MetricsRecord({"sizes": []})
+                self.context.state.metrics_records["model-transfer-sizes"] = model_transfer_sizes_metric
+
         def evaluate(self, server_round, parameters):
             log(INFO, f"[ROUND {server_round}] Evaluate Global Model")
             model_path = Path(RESULT_PATH / f"global.round.{server_round}.model.pth")
@@ -65,7 +73,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                 net = self.model()
                 set_weights(net, parameters_ndarrays)
                 net.to(self.device)
-                num_clients = int(self.context.state.configs_records["config"]["num-clients"])
+                num_clients = int(self.context.state.configs_records["config"]["num-clients"])  # pyright: ignore[reportArgumentType]
                 # Start evaluation on validation set
                 valloader = load_validation_data(num_clients)
                 val_labels, val_predictions = test_validation_prediction(net, valloader, self.device)
@@ -77,7 +85,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                         explainer = Explainer.create_explainer(method, **self.explainer_methods_kwargs.get(method, {}))
                         if self.store_explanations:
                             explanation_path = RESULT_PATH / f"global.round.{server_round}.{method}"
-                            explanation = explainer.explain(net, valloader, self.device)
+                            explanation = explainer.explain(net, valloader, self.device, timeit=True)
                             explanation.save(explanation_path, True)
                         if self.explainer_metrics:
                             for metric in self.explainer_metrics:
@@ -127,7 +135,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                 val_predictions=val_predictions,
             )
 
-        def _calculate_metric(self, net, metric, explainer, server_round, valloader):
+        def _calculate_metric(self, net, metric, explainer: Explainer, server_round, valloader):
             log(
                 INFO,
                 f"[Global] metric={metric}, in Round {server_round}",
@@ -140,7 +148,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                 f"[Global] metric={metric}, in Round {server_round}, Result: {metric_result}",
             )
             metric_instance.save_last(
-                RESULT_PATH / f"global.round.{server_round}.{metric}",
+                RESULT_PATH / f"global.round.{server_round}.{metric}.{explainer._get_explainer_method()}",
             )
 
     return ExplainerStrategy

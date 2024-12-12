@@ -1,3 +1,4 @@
+import time
 from abc import ABC, abstractmethod
 from typing import Callable
 
@@ -13,9 +14,7 @@ class Explainer(ABC):
         pass
 
     @abstractmethod
-    def explain_with_input(
-        self, net, device, x_batch, y_batch, x_background, y_background
-    ) -> Explanation:
+    def explain_with_input(self, net, device, x_batch, y_batch, x_background, y_background) -> Explanation:
         pass
 
     @abstractmethod
@@ -32,10 +31,18 @@ class Explainer(ABC):
             def __init__(self, method, kwargs):
                 self.__dict__.update(kwargs)
                 self.method = method
-                self.explain = method.get_calculate_func()
+                self._explain = method.get_calculate_func()
 
-            def explain(self, net, loader, device: torch.device) -> Explanation:
-                return self.explain(net, loader, device)
+            def explain(self, net, loader, device: torch.device, timeit: bool = False) -> Explanation:
+                if timeit:
+                    start = time.perf_counter()
+                    result = self._explain(net, loader, device)
+                    end = time.perf_counter()
+                    result.start_time = start
+                    result.end_time = end
+                    return result
+                else:
+                    return self._explain(net, loader, device)
 
             def explain_with_input(
                 self,
@@ -45,13 +52,20 @@ class Explainer(ABC):
                 y_batch,
                 x_background,
                 y_background,
+                timeit: bool = False,
             ) -> Explanation:
-                return self.explain(
-                    net, None, device, x_batch, y_batch, x_background, y_background
-                )
+                if timeit:
+                    start = time.perf_counter()
+                    result = self._explain(net, None, device, x_batch, y_batch, x_background, y_background)
+                    end = time.perf_counter()
+                    result.start_time = start
+                    result.end_time = end
+                    return result
+                else:
+                    return self._explain(net, None, device, x_batch, y_batch, x_background, y_background)
 
             def _get_explainer_func(self):
-                return self.explain
+                return self._explain
 
             def _get_explainer_method(self) -> ExplainerMethods:
                 return self.method

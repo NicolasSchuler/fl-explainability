@@ -1,4 +1,4 @@
-from logging import INFO
+from logging import DEBUG, INFO
 from pathlib import Path
 from typing import Dict, List
 
@@ -14,6 +14,7 @@ from flwr.common import (
     FitRes,
     GetParametersIns,
     GetParametersRes,
+    MetricsRecord,
     Status,
     ndarrays_to_parameters,
     parameters_to_ndarrays,
@@ -57,6 +58,7 @@ class FlowerClient(Client):
     ):
         self.device = device
         self.client_state = context.state
+        self.set_client_state()
         self.net = net
         self.partition_id = int(context.node_config["partition-id"])
         self.num_partitions = int(context.node_config["num-partitions"])
@@ -73,16 +75,23 @@ class FlowerClient(Client):
         self.explainer_metrics = explainer_metrics
         self.explainer_metrics_kwargs = explainer_metrics_kwargs
 
+    def set_client_state(self):
+        log(DEBUG, self.client_state)
+        if "model-transfer-sizes" not in self.client_state.metrics_records:
+            model_transfer_sizes_metric = MetricsRecord({"sizes": []})
+            self.client_state.metrics_records["model-transfer-sizes"] = model_transfer_sizes_metric
+
     def fit(self, ins: FitIns) -> FitRes:
         log(INFO, f"[Client {self.partition_id}] fit, config: {ins.config}")
 
         parameters_original = ins.parameters
         ndarrays_original = parameters_to_ndarrays(parameters_original)
-
         set_weights(self.net, ndarrays_original)
         train_loss = train(self.net, self.trainloader, self.local_epochs, self.device)
         ndarrays_updated = get_weights(self.net)
-
+        self.client_state.metrics_records["model-transfer-sizes"]["sizes"].append(
+            sum([x.nbytes for x in ndarrays_updated])
+        )
         parameters_updated = ndarrays_to_parameters(ndarrays_updated)
 
         status = Status(code=Code.OK, message="Success")
@@ -126,7 +135,7 @@ class FlowerClient(Client):
                     explanation_path = Path(
                         RESULT_PATH / f"local.client.{self.partition_id}.round.{server_round}.{method}"
                     )
-                    explanation = explainer.explain(self.net, valloader, self.device)
+                    explanation = explainer.explain(self.net, valloader, self.device, timeit=True)
                     explanation.save(explanation_path, True)
 
                 # Explainer metrics
@@ -180,7 +189,8 @@ class FlowerClient(Client):
             f"[Client: {self.partition_id}] metric={metric}, in Round {server_round}, Result: {metric_result}",
         )
         metric_instance.save_last(
-            RESULT_PATH / f"local.client.{self.partition_id}.round.{server_round}.{metric}",
+            RESULT_PATH
+            / f"local.client.{self.partition_id}.round.{server_round}.{metric}.{explainer._get_explainer_method()}",
         )
 
     def get_parameters(self, ins: GetParametersIns) -> GetParametersRes:
