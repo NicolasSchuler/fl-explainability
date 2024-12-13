@@ -31,17 +31,17 @@ class Metric:
         self.history = []
 
     def _explainer_func_captum(self, inputs, target, **kwargs):
+        cleanup()
         if isinstance(inputs, torch.Tensor):
             attribution = self._explainer_func_callable(
-                self.model, inputs.float().detach().cpu().numpy(), target.long().detach.cpu().numpy()
+                self.model, inputs.detach().cpu().float().numpy(), target.detach.cpu().long().numpy()
             )
             return torch.from_numpy(attribution)
         elif isinstance(inputs, Tuple):
-            cleanup()
             res = ()
             for i in inputs:
                 attribution = self._explainer_func_callable(
-                    self.model, i.float().detach().cpu().numpy(), target.long().detach().cpu().numpy(), **kwargs
+                    self.model, i.detach().cpu().float().numpy(), target.detach().cpu().long().numpy(), **kwargs
                 )
                 res = res + (torch.from_numpy(attribution),)
             return res
@@ -110,6 +110,7 @@ class Metric:
             "x_batch": x_batch,
             "y_batch": y_batch,
             "device": self.device,
+            "channel_first": True,
             "explain_func": self._explainer_func_callable,
             "explain_func_kwargs": {
                 "x_background": x_background,
@@ -167,7 +168,7 @@ class Metric:
             case ExplainerMetrics.QUANTUS_RANDOMISATION_EFFICIENT_MPRT:
                 result = quantus.EfficientMPRT(**kwargs)(**call_kwargs)
             case ExplainerMetrics.QUANTUS_AXIOMATIC_INPUT_INVARIANCE:
-                result = quantus.InputInvariance(**kwargs)(**call_kwargs)
+                raise MetricNotImplemented
             case ExplainerMetrics.QUANTUS_FAITHFULNESS_SENSITIVITY_N:
                 result = quantus.SensitivityN(**kwargs)(**call_kwargs)
             case ExplainerMetrics.QUANTUS_FAITHFULNESS_ESTIMATE:

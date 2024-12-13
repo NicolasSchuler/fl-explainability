@@ -51,9 +51,7 @@ def _generate_test_images(loader) -> Tuple[torch.Tensor, torch.Tensor]:
             continue
     return (
         torch.as_tensor(
-            np.array(
-                [pytorch_transforms(loader[idxs[key]]["img"]) for key in sorted(idxs)]
-            )
+            np.array([pytorch_transforms(loader[idxs[key]]["img"]) for key in sorted(idxs)])
         ).requires_grad_(),
         torch.from_numpy(np.array(sorted(idxs))),
     )
@@ -62,9 +60,7 @@ def _generate_test_images(loader) -> Tuple[torch.Tensor, torch.Tensor]:
 def _generate_background_images(loader) -> Tuple[torch.Tensor, torch.Tensor]:
     sample_list = random.sample(range(len(loader)), BACKGROUND_SIZE)
     return (
-        torch.from_numpy(
-            np.array([pytorch_transforms(loader[i]["img"]) for i in sample_list])
-        ),
+        torch.from_numpy(np.array([pytorch_transforms(loader[i]["img"]) for i in sample_list])),
         torch.from_numpy(np.array([loader[i]["label"] for i in sample_list])),
     )
 
@@ -77,9 +73,7 @@ def _reconcile_test_images(loader, x_batch=None, y_batch=None):
         return _generate_test_images(loader)
 
 
-def _reconcile_background_images(
-    loader, background_images=None, background_labels=None
-):
+def _reconcile_background_images(loader, background_images=None, background_labels=None):
     if loader is None:
         assert all(v is not None for v in [background_images, background_labels])
         return (background_images, background_labels)
@@ -112,18 +106,14 @@ def calc_shap_gradient_exaplainer(
 ) -> AttributionExplanation:
     net.zero_grad()
     test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch)
-    background_images, background_labels = _reconcile_background_images(
-        loader, background_images, background_labels
-    )
+    background_images, background_labels = _reconcile_background_images(loader, background_images, background_labels)
     test_images = test_images.to(device)
     background_images = background_images.to(device)
     e = shap.GradientExplainer(net, background_images, batch_size=50)
     shap_values = e.shap_values(test_images)
     predictions = net(test_images).detach().cpu().numpy()
     attribution = np.transpose(shap_values, (4, 0, 2, 3, 1))
-    test_images_formatted = np.swapaxes(
-        np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2
-    )
+    test_images_formatted = np.swapaxes(np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2)
     del e
     return AttributionExplanation(
         attribution,
@@ -134,6 +124,7 @@ def calc_shap_gradient_exaplainer(
 
 
 # CAPTUM Library
+@timeit
 def calc_captum_integrated_gradients(
     net,
     loader,
@@ -153,6 +144,7 @@ def calc_captum_integrated_gradients(
     )
 
 
+@timeit
 def calc_captum_saliency(
     net,
     loader,
@@ -172,6 +164,7 @@ def calc_captum_saliency(
     )
 
 
+@timeit
 def calc_captum_deeplift(
     net,
     loader,
@@ -191,7 +184,6 @@ def calc_captum_deeplift(
     )
 
 
-@timeit
 def _calc_captum_no_baseline(
     net,
     loader,
@@ -205,13 +197,9 @@ def _calc_captum_no_baseline(
     test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch)
     test_images = test_images.to(device)
     targets = test_labels.to(device)
-    attribution = (
-        (cap.attribute(inputs=test_images, target=targets)).detach().cpu().numpy()
-    )
+    attribution = (cap.attribute(inputs=test_images, target=targets)).detach().cpu().numpy()
     predictions = net(test_images).detach().cpu().numpy()
-    test_images_formatted = np.swapaxes(
-        np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2
-    )
+    test_images_formatted = np.swapaxes(np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2)
     attribution = np.swapaxes(np.swapaxes(attribution, 1, -1), 1, 2)
 
     return AttributionExplanation(
@@ -222,6 +210,7 @@ def _calc_captum_no_baseline(
     )
 
 
+@timeit
 def calc_captum_deeplift_shap(
     net,
     loader,
@@ -243,7 +232,6 @@ def calc_captum_deeplift_shap(
     )
 
 
-@timeit
 def _calc_captum(
     net,
     loader,
@@ -258,25 +246,17 @@ def _calc_captum(
     deeplift_shap = method(net)
     test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch)
     test_images = test_images.to(device)
-    background_images, background_labels = _reconcile_background_images(
-        loader, background_images, background_labels
-    )
+    background_images, background_labels = _reconcile_background_images(loader, background_images, background_labels)
     background_images = background_images.to(device)
     targets = test_labels.to(device)
     attribution = (
-        (
-            deeplift_shap.attribute(
-                inputs=test_images, target=targets, baselines=background_images
-            )
-        )
+        (deeplift_shap.attribute(inputs=test_images, target=targets, baselines=background_images))
         .detach()
         .cpu()
         .numpy()
     )
     predictions = net(test_images).detach().cpu().numpy()
-    test_images_formatted = np.swapaxes(
-        np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2
-    )
+    test_images_formatted = np.swapaxes(np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2)
     attribution = np.swapaxes(np.swapaxes(attribution, 1, -1), 1, 2)
 
     return AttributionExplanation(
@@ -287,6 +267,7 @@ def _calc_captum(
     )
 
 
+@timeit
 def calc_captum_gradient_shap(
     net,
     loader,
@@ -308,6 +289,7 @@ def calc_captum_gradient_shap(
     )
 
 
+@timeit
 def calc_captum_input_x_gradient(
     net,
     loader,
@@ -327,6 +309,7 @@ def calc_captum_input_x_gradient(
     )
 
 
+@timeit
 def calc_captum_guided_backprop(
     net,
     loader,
@@ -363,13 +346,9 @@ def calc_captum_guided_gradcam(
     targets = test_labels.to(device)
 
     # Baselines is black image see original paper
-    attribution = (
-        (cap.attribute(inputs=test_images, target=targets)).detach().cpu().numpy()
-    )
+    attribution = (cap.attribute(inputs=test_images, target=targets)).detach().cpu().numpy()
     predictions = net(test_images).detach().cpu().numpy()
-    test_images_formatted = np.swapaxes(
-        np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2
-    )
+    test_images_formatted = np.swapaxes(np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2)
     attribution = np.swapaxes(np.swapaxes(attribution, 1, -1), 1, 2)
 
     return AttributionExplanation(
@@ -380,6 +359,7 @@ def calc_captum_guided_gradcam(
     )
 
 
+@timeit
 def calc_captum_deconvolution(
     net,
     loader,
@@ -399,6 +379,7 @@ def calc_captum_deconvolution(
     )
 
 
+@timeit
 def calc_captum_lrp(
     net,
     loader,
@@ -411,6 +392,7 @@ def calc_captum_lrp(
     return _calc_captum_no_baseline(net, loader, device, LRP, x_batch, y_batch)
 
 
+@timeit
 def calc_pytorch_gradcam(
     net,
     loader,
@@ -434,6 +416,7 @@ def calc_pytorch_gradcam(
     )
 
 
+@timeit
 def calc_pytorch_hirescam(
     net,
     loader,
@@ -457,6 +440,7 @@ def calc_pytorch_hirescam(
     )
 
 
+@timeit
 def calc_pytorch_gradcam_elementwise(
     net,
     loader,
@@ -480,6 +464,7 @@ def calc_pytorch_gradcam_elementwise(
     )
 
 
+@timeit
 def calc_pytorch_gradcam_plusplus(
     net,
     loader,
@@ -503,6 +488,7 @@ def calc_pytorch_gradcam_plusplus(
     )
 
 
+@timeit
 def calc_pytorch_gradcam_x(
     net,
     loader,
@@ -526,6 +512,7 @@ def calc_pytorch_gradcam_x(
     )
 
 
+@timeit
 def calc_pytorch_gradcam_ablation(
     net,
     loader,
@@ -549,6 +536,7 @@ def calc_pytorch_gradcam_ablation(
     )
 
 
+@timeit
 def calc_pytorch_gradcam_score(
     net,
     loader,
@@ -572,6 +560,7 @@ def calc_pytorch_gradcam_score(
     )
 
 
+@timeit
 def calc_pytorch_gradcam_eigen(
     net,
     loader,
@@ -595,6 +584,7 @@ def calc_pytorch_gradcam_eigen(
     )
 
 
+@timeit
 def calc_pytorch_gradcam_eigen_grad(
     net,
     loader,
@@ -618,6 +608,7 @@ def calc_pytorch_gradcam_eigen_grad(
     )
 
 
+@timeit
 def calc_pytorch_gradcam_layer(
     net,
     loader,
@@ -658,12 +649,8 @@ def calc_pytorch_gradcam_full(
     predictions = None
 
     with FullGrad(model=net, target_layers=[]) as cam:
-        targets = [
-            ClassifierOutputTarget(test_labels[i]) for i in range(len(test_labels))
-        ]
-        attribution = cam(
-            test_images, targets=targets, aug_smooth=True, eigen_smooth=True
-        )
+        targets = [ClassifierOutputTarget(test_labels[i]) for i in range(len(test_labels))]
+        attribution = cam(test_images, targets=targets, aug_smooth=True, eigen_smooth=True)
         predictions = cam.outputs
         if return_raw:
             return test_images, attribution, targets
@@ -734,12 +721,8 @@ def _calc_pytorch_gradcam(
     predictions = None
 
     with method(model=net, target_layers=target_layers) as cam:
-        targets = [
-            ClassifierOutputTarget(test_labels[i]) for i in range(len(test_labels))
-        ]
-        attribution = cam(
-            test_images, targets=targets, aug_smooth=True, eigen_smooth=True
-        )
+        targets = [ClassifierOutputTarget(test_labels[i]) for i in range(len(test_labels))]
+        attribution = cam(test_images, targets=targets, aug_smooth=True, eigen_smooth=True)
         predictions = cam.outputs
 
         if return_raw:

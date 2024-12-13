@@ -30,22 +30,22 @@ serverapp = "fl_explainer.server_app:app"
 clientapp = "fl_explainer.client_app:app"
 
 [tool.flwr.app.config]
-num-server-rounds = 15
+num-server-rounds = 5
 fraction-fit = 1.0
 local-epochs = 1
 fraction-evaluate = 1.0
-min-available-clients = 2
+min-available-clients = 3
 batch-size = 128
 save-client-model = false
 save-global-model = false
-store-client-explanations = false
-store-global-explanations = false
+store-client-explanations = true
+store-global-explanations = true
 
 [tool.flwr.federations]
 default = "local-simulation"
 
 [tool.flwr.federations.local-simulation]
-options.num-supernodes = 2
+options.num-supernodes = 3
 options.backend.client-resources.num-cpus = 2 # each ClientApp assumes to use 1 CPU (default is 2)
 options.backend.client-resources.num-gpus = 1 # no GPU access to the ClientApp (default is 0.0)
 #options.backend.init_args.num_cpus = 1 # Only expose 1 CPU to the simulation
