@@ -199,6 +199,11 @@ class ExplainerMetrics(StrEnum):
     QUANTUS_ROBUSTNESS_RELATIVE_OUTPUT_STABILITY = "metric.quantus.robustness_relative_output_stability"
     QUANTUS_ROBUSTNESS_RELATIVE_REPRESENTATION_STABILITY = "metric.quantus.robustness_relative_representation_stability"
     QUANTUS_RANDOMISATION_SMOOTH_MPRT = "metric.quantus.randomisation_smooth_mprt"
+
+    IAUC = "metric.misc.iauc"
+    DAUC = "metric.misc.dauc"
+    IROF = "metric.misc.irof"
+
     # TODO: Implement the following
     # Not supported for now
     QUANTUS_AXIOMATIC_INPUT_INVARIANCE = "metric.quantus.axiomatic_input_invariance"

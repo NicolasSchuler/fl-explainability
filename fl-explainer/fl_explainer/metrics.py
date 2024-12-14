@@ -12,13 +12,14 @@ import torch
 from flwr.common import log
 
 from fl_explainer.common import ExplainerMethods, ExplainerMetrics
-from fl_explainer.constants import BACKGROUND_SIZE
+from fl_explainer.constants import BACKGROUND_SIZE, IROF_SEGMENTS_SIZE
 from fl_explainer.exceptions import (
     DirectoryNotFoundError,
     MetricNotImplemented,
     NotSupported,
 )
 from fl_explainer.explainer import Explainer
+from fl_explainer.irof.scoring_metric import Measures
 from fl_explainer.task import cifar10_classes, pytorch_transforms
 from fl_explainer.utils import cleanup
 
@@ -117,6 +118,7 @@ class Metric:
                 "y_background": y_background,
             },
         }
+        save_inputs = False
         if a_batch is not None:
             # TODO: Implement.
             raise NotImplementedError
@@ -174,6 +176,7 @@ class Metric:
             case ExplainerMetrics.QUANTUS_FAITHFULNESS_ESTIMATE:
                 result = quantus.FaithfulnessEstimate(**kwargs)(**call_kwargs)
             case ExplainerMetrics.QUANTUS_FAITHFULNESS_PIXEL_FLIPPING:
+                save_inputs = True
                 result = quantus.PixelFlipping(**kwargs)(**call_kwargs)
             case ExplainerMetrics.QUANTUS_LOCALISATION_RELEVANCE_MASS_ACCURACY:
                 result = quantus.RelevanceMassAccuracy(**kwargs)(**call_kwargs)
@@ -282,18 +285,85 @@ class Metric:
                     .cpu()
                     .numpy()
                 )
+            case ExplainerMetrics.IROF:
+                black = torch.zeros(3).to(self.device)
+                measure = Measures(
+                    self.model,
+                    batch_size=len(x_batch),
+                    irof_segments=IROF_SEGMENTS_SIZE,
+                    normalize=True,
+                    baseline_color=black,
+                )
+                attribution = self._explainer_func_callable(
+                    self.model,
+                    x_batch,
+                    y_batch,
+                    x_background=x_background,
+                    y_background=y_background,
+                )
+                x = torch.from_numpy(x_batch).to(self.device)
+                y = torch.from_numpy(y_batch).to(self.device)
+                a = torch.from_numpy(attribution).to(self.device)
+                score, iterations = measure.compute_batch(x, a, y, IAUC=False, DAUC=False)["IROF"]
+                iterations_np = torch.stack(iterations).detach().cpu().numpy()
+                result = {"score": score.detach().cpu().numpy(), "iterations": iterations_np}
+            case ExplainerMetrics.IAUC:
+                black = torch.zeros(3).to(self.device)
+                measure = Measures(
+                    self.model,
+                    batch_size=len(x_batch),
+                    irof_segments=IROF_SEGMENTS_SIZE,
+                    normalize=True,
+                    baseline_color=black,
+                )
+                attribution = self._explainer_func_callable(
+                    self.model,
+                    x_batch,
+                    y_batch,
+                    x_background=x_background,
+                    y_background=y_background,
+                )
+                x = torch.from_numpy(x_batch).to(self.device)
+                y = torch.from_numpy(y_batch).to(self.device)
+                a = torch.from_numpy(attribution).to(self.device)
+                score, iterations = measure.compute_batch(x, a, y, IROF=False, DAUC=False)["IAUC"]
+                iterations_np = torch.stack(iterations).detach().cpu().numpy()
+                result = {"score": score.detach().cpu().numpy(), "iterations": iterations_np}
+            case ExplainerMetrics.DAUC:
+                black = torch.zeros(3).to(self.device)
+                measure = Measures(
+                    self.model,
+                    batch_size=len(x_batch),
+                    irof_segments=IROF_SEGMENTS_SIZE,
+                    normalize=True,
+                    baseline_color=black,
+                )
+                attribution = self._explainer_func_callable(
+                    self.model,
+                    x_batch,
+                    y_batch,
+                    x_background=x_background,
+                    y_background=y_background,
+                )
+                x = torch.from_numpy(x_batch).to(self.device)
+                y = torch.from_numpy(y_batch).to(self.device)
+                a = torch.from_numpy(attribution).to(self.device)
+                score, iterations = measure.compute_batch(x, a, y, IAUC=False, IROF=False)["DAUC"]
+                iterations_np = torch.stack(iterations).detach().cpu().numpy()
+                result = {"score": score.detach().cpu().numpy(), "iterations": iterations_np}
             case _:
                 raise MetricNotImplemented
         end = time.perf_counter()
-        self.history.append(
-            {
-                "metric": str(metric),
-                "result": result,
-                "x_batch": np.copy(x_batch),
-                "y_batch": np.copy(y_batch),
-                "time": end - start,
-            }
-        )
+        entry = {
+            "metric": str(metric),
+            "result": result,
+            "time": end - start,
+        }
+        if save_inputs:
+            entry["x_batch"] = np.copy(x_batch)
+            entry["y_batch"] = np.copy(y_batch)
+
+        self.history.append(entry)
         return result
 
     def _sample_from_loader(
