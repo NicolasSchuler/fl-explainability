@@ -11,6 +11,7 @@ from fl_explainer.methods import (
     calc_captum_input_x_gradient,
     calc_captum_integrated_gradients,
     calc_captum_saliency,
+    calc_python_lime,
     calc_pytorch_gradcam,
     calc_pytorch_gradcam_ablation,
     calc_pytorch_gradcam_eigen,
@@ -144,6 +145,8 @@ class ExplainerMethods(StrEnum):
                 return calc_pytorch_gradcam_kpca
             case ExplainerMethods.SHAP_GRADIENT_EXPLAINER:
                 return calc_shap_gradient_exaplainer
+            case ExplainerMethods.PYTHON_LIME:
+                return calc_python_lime
             case _:
                 raise ExplainerNotImplemented
 

@@ -733,3 +733,49 @@ def _calc_pytorch_gradcam(
         test_labels.detach().cpu().numpy(),
         predictions.detach().cpu().numpy(),
     )
+
+
+@timeit
+def calc_python_lime(
+    net,
+    loader,
+    device,
+    x_batch=None,
+    y_batch=None,
+    background_images=None,
+    background_labels=None,
+    return_raw=False,
+) -> AttributionExplanation | Any:
+    import torch.nn.functional as F
+    from lime import lime_image
+
+    net.zero_grad()
+    test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch, device)
+    explainer = lime_image.LimeImageExplainer()
+
+    def batch_predict(images):
+        net.to(device)
+        net.eval()
+        batch = torch.stack(tuple(pytorch_transforms(i) for i in images), dim=0)
+        batch = batch.to(device)
+        logits = net(batch)
+        probs = F.softmax(logits, dim=1)
+        return probs.detach().cpu().numpy()
+
+    att = []
+    predictions = []
+    for i in range(len(test_images)):
+        x = np.moveaxis(test_images[i].detach().cpu().numpy(), 0, -1)
+        label = int(test_labels[i].detach().cpu())
+        explanation = explainer.explain_instance(
+            x, batch_predict, top_labels=len(cifar10_classes.keys()), hide_color=0, num_samples=1000
+        )
+        temp, _mask = explanation.get_image_and_mask(label, positive_only=False, num_features=5, hide_rest=True)
+        att.append(torch.from_numpy(temp))
+        predictions.append(net(test_images[i].unsqueeze(0).to(device)))
+    return AttributionExplanation(
+        torch.stack(att).detach().cpu().numpy(),
+        test_images.detach().cpu().numpy(),
+        test_labels.detach().cpu().numpy(),
+        torch.stack(predictions).detach().cpu().numpy(),
+    )
