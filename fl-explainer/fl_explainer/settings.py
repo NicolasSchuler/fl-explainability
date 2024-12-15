@@ -10,25 +10,25 @@ from fl_explainer.utils import perturb_fn_random_noise, perturb_fn_squares
 
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 explainer_methods: List[ExplainerMethods] = [
-    ExplainerMethods.CAPTUM_SALIENCY,
-    ExplainerMethods.CAPTUM_DEEPLIFT_SHAP,
-    ExplainerMethods.CAPTUM_GRADIENT_SHAP,
-    ExplainerMethods.SHAP_GRADIENT_EXPLAINER,
+    # ExplainerMethods.CAPTUM_SALIENCY,
+    # ExplainerMethods.CAPTUM_DEEPLIFT_SHAP,
+    # ExplainerMethods.CAPTUM_GRADIENT_SHAP,
+    # ExplainerMethods.SHAP_GRADIENT_EXPLAINER,
     ExplainerMethods.PYTORCH_GRAD_CAM,
-    ExplainerMethods.PYTORCH_GRAD_CAM_ELEMENTWISE,
-    ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS,
-    ExplainerMethods.PYTORCH_GRAD_CAM_X,
-    ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN,
-    ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN_GRAD,
-    ExplainerMethods.PYTORCH_GRAD_CAM_LAYER,
-    ExplainerMethods.PYTORCH_GRAD_CAM_FULL,
-    ExplainerMethods.PYTORCH_GRAD_CAM_KPCA,
-    ExplainerMethods.CAPTUM_DEEPLIFT,
-    ExplainerMethods.CAPTUM_DECONVOLUTION,
-    ExplainerMethods.CAPTUM_GUIDED_BACKPROP,
-    ExplainerMethods.CAPTUM_INPUT_X_GRADIENT,
-    ExplainerMethods.CAPTUM_INTEGRATED_GRADIENTS,
-    ExplainerMethods.CAPTUM_GUIDED_GRADCAM,
+    # ExplainerMethods.PYTORCH_GRAD_CAM_ELEMENTWISE,
+    # ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS,
+    # ExplainerMethods.PYTORCH_GRAD_CAM_X,
+    # ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN,
+    # ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN_GRAD,
+    # ExplainerMethods.PYTORCH_GRAD_CAM_LAYER,
+    # ExplainerMethods.PYTORCH_GRAD_CAM_FULL,
+    # ExplainerMethods.PYTORCH_GRAD_CAM_KPCA,
+    # ExplainerMethods.CAPTUM_DEEPLIFT,
+    # ExplainerMethods.CAPTUM_DECONVOLUTION,
+    # ExplainerMethods.CAPTUM_GUIDED_BACKPROP,
+    # ExplainerMethods.CAPTUM_INPUT_X_GRADIENT,
+    # ExplainerMethods.CAPTUM_INTEGRATED_GRADIENTS,
+    # ExplainerMethods.CAPTUM_GUIDED_GRADCAM,
 ]
 explainer_methods_kwargs: Dict[ExplainerMethods, Dict] = {}
 explainer_metrics: List[ExplainerMetrics] = [
@@ -49,16 +49,14 @@ explainer_metrics: List[ExplainerMetrics] = [
     ExplainerMetrics.QUANTUS_COMPLEXITY_EFFECTIVE,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_REGION_PERTURBATION,
     ExplainerMetrics.QUANTUS_RANDOMISATION_MPRT,
-    ExplainerMetrics.QUANTUS_RANDOMISATION_SMOOTH_MPRT,
-    ExplainerMetrics.QUANTUS_RANDOMISATION_EFFICIENT_MPRT,
     ExplainerMetrics.QUANTUS_RANDOMISATION_RANDOM_LOGIT,
-    # ExplainerMetrics.PYTORCH_GRADCAM_ROAD_MOST_RELEVANT_FIRST,
-    # ExplainerMetrics.PYTORCH_GRADCAM_ROAD_LEAST_RELEVANT_FIRST,
+    ExplainerMetrics.PYTORCH_GRADCAM_ROAD_MOST_RELEVANT_FIRST,
+    ExplainerMetrics.PYTORCH_GRADCAM_ROAD_LEAST_RELEVANT_FIRST,
     ExplainerMetrics.CAPTUM_INFIDELITY,
-    ExplainerMetrics.CAPTUM_SENSITIVITY,
     ExplainerMetrics.IROF,
     ExplainerMetrics.DAUC,
     ExplainerMetrics.IAUC,
+    ExplainerMetrics.CAPTUM_SENSITIVITY,
 ]
 explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
     ExplainerMetrics.QUANTUS_FAITHFULNESS_SUFFICIENCY: {
@@ -238,11 +236,13 @@ explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
     ExplainerMetrics.CAPTUM_INFIDELITY: {
         "perturb_func": perturb_fn_squares,
         "n_perturb_samples": 100,
+        "max_examples_per_batch": 100,
         "normalize": True,
     },
     ExplainerMetrics.CAPTUM_SENSITIVITY: {
         "perturb_func": perturb_fn_random_noise,
         "n_perturb_samples": 100,
+        "max_examples_per_batch": 100,
         "norm_ord": "fro",
     },
 }

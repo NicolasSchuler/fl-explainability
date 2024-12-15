@@ -41,8 +41,9 @@ def save_model(net, filepath: Path):
 
 @staticmethod
 def perturb_fn_random_noise(inputs: torch.Tensor, device):
+    log(DEBUG, f"Perturb Inputs: {inputs.shape}")
     noise = torch.tensor(np.random.normal(0, 0.003, inputs.shape)).float().to(device)
-    return noise, inputs - noise
+    return noise, (inputs - noise)
 
 
 @staticmethod

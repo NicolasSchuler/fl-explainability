@@ -34,29 +34,45 @@ class Metric:
     def _explainer_func_captum(self, inputs, target, **kwargs):
         cleanup()
         if isinstance(inputs, torch.Tensor):
-            attribution = self._explainer_func_callable(
-                self.model, inputs.detach().cpu().float().numpy(), target.detach.cpu().long().numpy()
-            )
+            attribution = self._explainer_func_callable(self.model, inputs, target, **kwargs)
             return torch.from_numpy(attribution)
         elif isinstance(inputs, Tuple):
             res = ()
             for i in inputs:
-                attribution = self._explainer_func_callable(
-                    self.model, i.detach().cpu().float().numpy(), target.detach().cpu().long().numpy(), **kwargs
-                )
+                log(DEBUG, f"[EXP]{i.shape}")
+                log(DEBUG, f"[EXP]{target.shape}")
+                attribution = self._explainer_func_callable(self.model, i, target, **kwargs)
+                log(DEBUG, f"[EXP]{attribution.shape}")
                 res = res + (torch.from_numpy(attribution),)
             return res
+        else:
+            raise ValueError("Inputs type not expected")
 
     def _explainer_func_callable(self, model: torch.nn.Module, inputs, targets, **kwargs):
         # TODO: Only AttributionExplanation are supported for now.
         cleanup()
+        log(DEBUG, f"[Metric] Input Type: {type(inputs)}")
         log(DEBUG, f"[Metric] Input Shape: {inputs.shape}")
         log(DEBUG, f"[Metric] Target Shape: {targets.shape}")
+        inputs_ = None
+        targets_ = None
+        if isinstance(inputs, torch.Tensor):
+            inputs_ = inputs.float().requires_grad_(True)
+        elif isinstance(inputs, np.ndarray):
+            inputs_ = torch.from_numpy(inputs).requires_grad_(True)
+        else:
+            raise ValueError("Inputs not tensor nor numpy array")
+        if isinstance(targets, torch.Tensor):
+            targets_ = targets.long()
+        elif isinstance(targets, np.ndarray):
+            targets_ = torch.from_numpy(targets).long()
+        else:
+            raise ValueError("Targets not tensor nor numpy array")
         result = self.explainer.explain_with_input(
             model,
             self.device,
-            torch.from_numpy(inputs),
-            torch.from_numpy(targets),
+            inputs_,
+            targets_,
             torch.from_numpy(kwargs["x_background"]),
             torch.from_numpy(kwargs["y_background"]),
         )
@@ -208,7 +224,7 @@ class Metric:
                     self.model,
                     None,
                     self.device,
-                    torch.from_numpy(x_batch),
+                    torch.from_numpy(x_batch).requires_grad_(True),
                     torch.from_numpy(y_batch),
                     torch.from_numpy(x_background),
                     torch.from_numpy(y_background),
@@ -231,7 +247,7 @@ class Metric:
                     self.model,
                     None,
                     self.device,
-                    torch.from_numpy(x_batch),
+                    torch.from_numpy(x_batch).requires_grad_(True),
                     torch.from_numpy(y_batch),
                     torch.from_numpy(x_background),
                     torch.from_numpy(y_background),
@@ -247,22 +263,28 @@ class Metric:
             case ExplainerMetrics.CAPTUM_INFIDELITY:
                 from captum.metrics import infidelity
 
+                x = torch.from_numpy(x_batch).float().to(self.device).requires_grad_(True)
+                y = torch.from_numpy(y_batch).long().to(self.device)
                 attribution = self._explainer_func_callable(
                     self.model,
-                    x_batch,
-                    y_batch,
+                    x,
+                    y,
                     x_background=x_background,
                     y_background=y_background,
                 )
                 # Add padding to attribution because captum requires attribution and input to be the same shape
                 padding = np.zeros((10, 1, 32, 32))
-                attribution = np.append(np.append(attribution, padding, axis=1), padding, axis=1)
+                attribution_ = (
+                    torch.from_numpy(np.append(np.append(attribution, padding, axis=1), padding, axis=1))
+                    .to(self.device)
+                    .float()
+                )
                 result = (
                     infidelity(
                         forward_func=self.model.to(self.device),
-                        inputs=torch.from_numpy(x_batch).to(self.device),
-                        attributions=torch.from_numpy(attribution).to(self.device),
-                        target=torch.from_numpy(y_batch).to(self.device),
+                        inputs=x,
+                        attributions=attribution_,
+                        target=y,
                         **kwargs,
                     )
                     .detach()
@@ -275,8 +297,8 @@ class Metric:
                 result = (
                     sensitivity_max(
                         explanation_func=self._explainer_func_captum,
-                        inputs=torch.from_numpy(x_batch).float(),
-                        target=torch.from_numpy(y_batch).float(),
+                        inputs=torch.from_numpy(x_batch).float().requires_grad_(True),
+                        target=torch.from_numpy(y_batch).long(),
                         x_background=x_background,
                         y_background=y_background,
                         **kwargs,
@@ -301,7 +323,7 @@ class Metric:
                     x_background=x_background,
                     y_background=y_background,
                 )
-                x = torch.from_numpy(x_batch).to(self.device)
+                x = torch.from_numpy(x_batch).to(self.device).requires_grad_(True)
                 y = torch.from_numpy(y_batch).to(self.device)
                 a = torch.from_numpy(attribution).to(self.device)
                 score, iterations = measure.compute_batch(x, a, y, IAUC=False, DAUC=False)["IROF"]
@@ -323,7 +345,7 @@ class Metric:
                     x_background=x_background,
                     y_background=y_background,
                 )
-                x = torch.from_numpy(x_batch).to(self.device)
+                x = torch.from_numpy(x_batch).to(self.device).requires_grad_(True)
                 y = torch.from_numpy(y_batch).to(self.device)
                 a = torch.from_numpy(attribution).to(self.device)
                 score, iterations = measure.compute_batch(x, a, y, IROF=False, DAUC=False)["IAUC"]
@@ -345,7 +367,7 @@ class Metric:
                     x_background=x_background,
                     y_background=y_background,
                 )
-                x = torch.from_numpy(x_batch).to(self.device)
+                x = torch.from_numpy(x_batch).to(self.device).requires_grad_(True)
                 y = torch.from_numpy(y_batch).to(self.device)
                 a = torch.from_numpy(attribution).to(self.device)
                 score, iterations = measure.compute_batch(x, a, y, IAUC=False, IROF=False)["DAUC"]

@@ -5,7 +5,6 @@ experiments/
 __pycache__
 logs/
 pyrightconfig.json
-results/
 .venv/
 *.log
 logs/

@@ -54,6 +54,7 @@ class ExplainerMethods(StrEnum):
     PYTORCH_GRAD_CAM_SCORE = "explainer.pytorch.gradcam_score"
     PYTORCH_GRAD_CAM_X = "explainer.pytorch.gradcam_x"
     SHAP_GRADIENT_EXPLAINER = "explainer.shap.gradient_explainer"
+    PYTHON_LIME = "explainer.python.lime"
 
     # TODO: Implement the following
     CAPTUM_FEATURE_ABLATION = "explainer.captum.feature_ablation"

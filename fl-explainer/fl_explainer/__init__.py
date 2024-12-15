@@ -1,3 +1,4 @@
+import logging
 import os
 import random
 from datetime import datetime
@@ -30,8 +31,7 @@ log_path.mkdir(parents=True, exist_ok=True)
 
 
 # Set log path
-flwr.common.configure(
-    identifier="FL-Experiment", filename=str(log_path / f"{log_prefix}.log")
-)
-
+flwr.common.configure(identifier="FL-Experiment", filename=str(log_path / f"{log_prefix}.log"))
+logger = logging.getLogger("flwr")
+logger.setLevel(logging.INFO)
 os.environ["RAY_DEDUP_LOGS"] = "1"

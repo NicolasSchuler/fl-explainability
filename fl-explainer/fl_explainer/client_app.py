@@ -185,7 +185,7 @@ class FlowerClient(Client):
         metric_instance = Metric(self.net, self.device, explainer)
         metric_result = metric_instance.score(metric, valloader, one_per_class=True, **metrics_kwargs)
         log(
-            INFO,
+            DEBUG,
             f"[Client: {self.partition_id}] metric={metric}, in Round {server_round}, Result: {metric_result}",
         )
         metric_instance.save_last(

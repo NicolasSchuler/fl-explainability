@@ -1,4 +1,5 @@
 from collections import OrderedDict
+from functools import lru_cache
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -85,6 +86,7 @@ def load_data(partition_id: int, num_partitions: int, batch_size: int):
     return trainloader, testloader
 
 
+@lru_cache(1)
 def load_validation_data(num_partitions: int):
     global fds
     if fds is None:
