@@ -195,6 +195,7 @@ def _calc_captum_no_baseline(
     net.zero_grad()
     cap = method(net)
     test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch, device)
+    targets = test_labels
     attribution = (cap.attribute(inputs=test_images, target=targets)).detach().cpu().numpy()
     predictions = net(test_images).detach().cpu().numpy()
     test_images_formatted = np.swapaxes(np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2)

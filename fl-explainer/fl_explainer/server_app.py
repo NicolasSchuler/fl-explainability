@@ -179,7 +179,7 @@ def server_fn(context: Context):
         explainer_metrics=explainer_metrics,
         explainer_metrics_kwargs=explainer_metrics_kwargs,
     )  # type: ignore
-    config = ServerConfig(num_rounds=num_rounds)
+    config = ServerConfig(num_rounds=num_rounds, round_timeout=None)
 
     return ServerAppComponents(strategy=strategy, config=config)
 
