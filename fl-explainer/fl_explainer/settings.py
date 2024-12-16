@@ -10,11 +10,11 @@ from fl_explainer.utils import perturb_fn_random_noise, perturb_fn_squares
 
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 explainer_methods: List[ExplainerMethods] = [
-    ExplainerMethods.CAPTUM_SALIENCY,
+    # ExplainerMethods.CAPTUM_SALIENCY,
     # ExplainerMethods.CAPTUM_DEEPLIFT_SHAP,
     # ExplainerMethods.CAPTUM_GRADIENT_SHAP,
     # ExplainerMethods.SHAP_GRADIENT_EXPLAINER,
-    # ExplainerMethods.PYTORCH_GRAD_CAM,
+    ExplainerMethods.PYTORCH_GRAD_CAM,
     # ExplainerMethods.PYTORCH_GRAD_CAM_ELEMENTWISE,
     # ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS,
     # ExplainerMethods.PYTORCH_GRAD_CAM_X,
@@ -51,8 +51,8 @@ explainer_metrics: List[ExplainerMetrics] = [
     ExplainerMetrics.QUANTUS_FAITHFULNESS_REGION_PERTURBATION,
     ExplainerMetrics.QUANTUS_RANDOMISATION_MPRT,
     ExplainerMetrics.QUANTUS_RANDOMISATION_RANDOM_LOGIT,
-    # ExplainerMetrics.PYTORCH_GRADCAM_ROAD_MOST_RELEVANT_FIRST,
-    # ExplainerMetrics.PYTORCH_GRADCAM_ROAD_LEAST_RELEVANT_FIRST,
+    ExplainerMetrics.PYTORCH_GRADCAM_ROAD_MOST_RELEVANT_FIRST,
+    ExplainerMetrics.PYTORCH_GRADCAM_ROAD_LEAST_RELEVANT_FIRST,
     ExplainerMetrics.CAPTUM_INFIDELITY,
     ExplainerMetrics.IROF,
     ExplainerMetrics.DAUC,

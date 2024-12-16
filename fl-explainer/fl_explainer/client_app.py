@@ -20,6 +20,7 @@ from flwr.common import (
     parameters_to_ndarrays,
 )
 from flwr.common.logger import log
+from sklearn.metrics import accuracy_score
 
 from fl_explainer.common import ExplainerMethods, ExplainerMetrics
 from fl_explainer.constants import RESULT_PATH
@@ -83,6 +84,8 @@ class FlowerClient(Client):
 
     def fit(self, ins: FitIns) -> FitRes:
         log(INFO, f"[Client {self.partition_id}] fit, config: {ins.config}")
+        server_round = int(ins.config["server_round"])
+        model_path = Path(RESULT_PATH / f"local.client.{self.partition_id}.round.{server_round}.model.pth")
 
         parameters_original = ins.parameters
         ndarrays_original = parameters_to_ndarrays(parameters_original)
@@ -93,34 +96,6 @@ class FlowerClient(Client):
             sum([x.nbytes for x in ndarrays_updated])
         )
         parameters_updated = ndarrays_to_parameters(ndarrays_updated)
-
-        status = Status(code=Code.OK, message="Success")
-        del self.net
-        cleanup()
-
-        return FitRes(
-            status=status,
-            parameters=parameters_updated,
-            num_examples=len(self.trainloader),
-            metrics={"train_loss": train_loss},
-        )
-
-    def evaluate(self, ins: EvaluateIns) -> EvaluateRes:
-        log(INFO, f"[Client {self.partition_id}] evaluate, config: {ins.config}")
-        server_round = int(ins.config["server_round"])
-        model_path = Path(RESULT_PATH / f"local.client.{self.partition_id}.round.{server_round}.model.pth")
-        # Deserialize parameters to NumPy ndarray's
-        parameters_original = ins.parameters
-        ndarrays_original = parameters_to_ndarrays(parameters_original)
-
-        set_weights(self.net, ndarrays_original)
-        # TODO: Fix double evaluation here
-        loss, accuracy = test(self.net, self.valloader, self.device)
-        log(
-            INFO,
-            f"[Client {self.partition_id}] evaluation loss: {loss:.6f}; accuracy: {accuracy:.6f}",
-        )
-
         valloader = load_validation_data(self.num_partitions)
         if self.explainer_methods:
             for method in self.explainer_methods:
@@ -150,9 +125,32 @@ class FlowerClient(Client):
         if self.store_model:
             save_model(self.net, model_path)
 
+        val_loss = accuracy_score(val_labels, np.argmax(val_predictions, 1))
         #  -- End explanations
         del valloader, val_predictions, val_labels, self.net
+        status = Status(code=Code.OK, message="Success")
         cleanup()
+
+        return FitRes(
+            status=status,
+            parameters=parameters_updated,
+            num_examples=len(self.trainloader),
+            metrics={"train_loss": train_loss, "val_loss": val_loss},
+        )
+
+    def evaluate(self, ins: EvaluateIns) -> EvaluateRes:
+        log(INFO, f"[Client {self.partition_id}] evaluate, config: {ins.config}")
+        # Deserialize parameters to NumPy ndarray's
+        parameters_original = ins.parameters
+        ndarrays_original = parameters_to_ndarrays(parameters_original)
+
+        set_weights(self.net, ndarrays_original)
+        loss, accuracy = test(self.net, self.valloader, self.device)
+        log(
+            INFO,
+            f"[Client {self.partition_id}] evaluation loss: {loss:.6f}; accuracy: {accuracy:.6f}",
+        )
+
         # Build and return response
         status = Status(code=Code.OK, message="Success")
         log(INFO, f"[Client {self.partition_id}] accuracy: {float(accuracy)}")
