@@ -8,4 +8,5 @@ pyrightconfig.json
 .venv/
 *.log
 logs/
+analysis/old
 
