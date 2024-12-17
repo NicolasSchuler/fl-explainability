@@ -97,6 +97,7 @@ class FlowerClient(Client):
         )
         parameters_updated = ndarrays_to_parameters(ndarrays_updated)
         valloader = load_validation_data(self.num_partitions)
+        self.net.eval()
         if self.explainer_methods:
             for method in self.explainer_methods:
                 # Generate Explanations

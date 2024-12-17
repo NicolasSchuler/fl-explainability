@@ -126,7 +126,10 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
         ) -> list[tuple[ClientProxy, FitIns]]:
             # Set number of clients
             self._set_number_clients(client_manager.num_available())
-            return super().configure_fit(server_round, parameters, client_manager)
+            fit_ins = super().configure_fit(server_round, parameters, client_manager)
+            for _, ins in fit_ins:
+                ins.config.update({"server_round": server_round})
+            return fit_ins
 
         def _save_validation_results(self, val_labels, val_predictions, server_round):
             np.savez_compressed(
