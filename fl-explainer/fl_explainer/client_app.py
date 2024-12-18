@@ -22,6 +22,7 @@ from flwr.common import (
 from flwr.common.logger import log
 from sklearn.metrics import accuracy_score
 
+from fl_explainer.clients.dummy_client import dummy_client_fn
 from fl_explainer.common import ExplainerMethods, ExplainerMetrics
 from fl_explainer.constants import RESULT_PATH
 from fl_explainer.explainer import Explainer
@@ -75,6 +76,7 @@ class FlowerClient(Client):
         self.explainer_methods_kwargs = explainer_methods_kwargs
         self.explainer_metrics = explainer_metrics
         self.explainer_metrics_kwargs = explainer_metrics_kwargs
+        cleanup()
 
     def set_client_state(self):
         log(DEBUG, self.client_state)
@@ -118,6 +120,7 @@ class FlowerClient(Client):
                 if self.explainer_metrics:
                     for metric in self.explainer_metrics:
                         self._calculate_metric(metric, explainer, server_round, valloader)
+                del explainer
                 cleanup()
 
         val_labels, val_predictions = test_validation_prediction(self.net, valloader, self.device)
@@ -151,6 +154,8 @@ class FlowerClient(Client):
             INFO,
             f"[Client {self.partition_id}] evaluation loss: {loss:.6f}; accuracy: {accuracy:.6f}",
         )
+        del self.net
+        cleanup()
 
         # Build and return response
         status = Status(code=Code.OK, message="Success")
@@ -191,6 +196,7 @@ class FlowerClient(Client):
             RESULT_PATH
             / f"local.client.{self.partition_id}.round.{server_round}.{metric}.{explainer._get_explainer_method()}",
         )
+        del metric_instance
 
     def get_parameters(self, ins: GetParametersIns) -> GetParametersRes:
         log(INFO, f"[Client {self.partition_id}] get_parameters")
@@ -224,5 +230,5 @@ def client_fn(context: Context):
 
 # Flower ClientApp
 app = ClientApp(
-    client_fn,
+    dummy_client_fn,
 )

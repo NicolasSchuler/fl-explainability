@@ -32,6 +32,7 @@ from fl_explainer.settings import (
     explainer_metrics,
     explainer_metrics_kwargs,
 )
+from fl_explainer.strategies.central import central_server_fn
 from fl_explainer.task import (
     get_weights,
     load_validation_data,
@@ -56,6 +57,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             self.device: torch.device = kwargs.pop("device")
             self.number_partitions: Union[int, None] = None
             super().__init__(*pos_args, **kwargs)
+            cleanup()
 
         def set_server_state(self):
             log(DEBUG, self.context)
@@ -90,11 +92,11 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                         if self.explainer_metrics:
                             for metric in self.explainer_metrics:
                                 self._calculate_metric(net, metric, explainer, server_round, valloader)
+                        del explainer
                         cleanup()
 
                 if self.store_model:
                     save_model(net, model_path)
-
                 # Make sure to delete objects
                 del valloader, val_predictions, val_labels, net
             cleanup()
@@ -153,6 +155,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             metric_instance.save_last(
                 RESULT_PATH / f"global.round.{server_round}.{metric}.{explainer._get_explainer_method()}",
             )
+            del metric_instance
 
     return ExplainerStrategy
 
@@ -188,4 +191,4 @@ def server_fn(context: Context):
 
 
 # Create ServerApp
-app = ServerApp(server_fn=server_fn)
+app = ServerApp(server_fn=central_server_fn)
