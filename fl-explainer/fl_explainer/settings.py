@@ -39,7 +39,7 @@ explainer_metrics: List[ExplainerMetrics] = [
     ExplainerMetrics.QUANTUS_ROBUSTNESS_AVG_SENSITIVITY,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_MONOTONICITY,
-    ExplainerMetrics.QUANTUS_FAITHFULNESS_MONOTONICITY_CORRELATION,
+    # ExplainerMetrics.QUANTUS_FAITHFULNESS_MONOTONICITY_CORRELATION,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_ESTIMATE,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_SENSITIVITY_N,
     ExplainerMetrics.QUANTUS_ROBUSTNESS_CONTINUITY,
@@ -161,7 +161,8 @@ explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
     },
     ExplainerMetrics.QUANTUS_FAITHFULNESS_MONOTONICITY_CORRELATION: {
         "nr_samples": 100,
-        "features_in_step": 32,
+        "eps": 1e-4,
+        "features_in_step": 2,
         "normalise": True,
         "perturb_baseline": "uniform",
         "similarity_func": quantus.similarity_func.correlation_spearman,

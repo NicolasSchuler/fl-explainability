@@ -12,12 +12,10 @@ from flwr.common import (
     array_from_numpy,
     log,
     ndarrays_to_parameters,
-    parameters_to_ndarrays,
 )
 from flwr.server import ServerAppComponents, ServerConfig
 from flwr.server.strategy import Strategy
 from sklearn.metrics import accuracy_score
-from torch import from_numpy
 from torch.nn import Module
 
 from fl_explainer.common import ExplainerMethods, ExplainerMetrics
@@ -35,7 +33,6 @@ from fl_explainer.task import (
     get_weights,
     load_data,
     load_validation_data,
-    set_weights,
     test_validation_prediction,
     train,
 )
@@ -80,24 +77,37 @@ class Central(Strategy):
 
     def _set_context_state(self):
         if "net_parameters" not in self.context.state.parameters_records:
-            log(DEBUG, "[Global] Added net parameters to Context State")
             p_record = ParametersRecord()
             for k, v in self.model.state_dict().items():
                 p_record[k] = array_from_numpy(v.detach().cpu().numpy())
             self.context.state.parameters_records["net_parameters"] = p_record
+        assert "net_parameters" in self.context.state.parameters_records
+        log(DEBUG, "[Global] Added net parameters to Context State")
 
-    def _set_params(self):
+    def _update_params(self):
         log(DEBUG, "[Global] Set net parameters to Context State")
+        del self.context.state.parameters_records["net_parameters"]
         p_record = ParametersRecord()
         for k, v in self.model.state_dict().items():
             p_record[k] = array_from_numpy(v.detach().cpu().numpy())
         self.context.state.parameters_records["net_parameters"] = p_record
 
+    def _set_model_params(self):
+        log(DEBUG, "[Global] Get net parameters from Context State")
+        assert "net_parameters" in self.context.state.parameters_records
+        assert self.model is not None
+        state_dict = {}
+        p_record = self.context.state.parameters_records["net_parameters"]
+
+        for k, v in p_record.items():
+            state_dict[k] = torch.from_numpy(v.numpy())
+
+        self.model.load_state_dict(state_dict)
+
     def initialize_parameters(self, client_manager):
         log(DEBUG, "[Global] Initialise Parameters")
         initial_parameters = self.initial_parameters
         self.initial_parameters = None
-        self._set_context_state()
         return initial_parameters
 
     def configure_fit(self, server_round, parameters, client_manager):
@@ -106,17 +116,7 @@ class Central(Strategy):
 
     def aggregate_fit(self, server_round, results, failures):
         # We discard clients and just send saved parameters back
-        state_dict = {}
-        p_record = self.context.state.parameters_records["net_parameters"]
-        for k, v in p_record.items():
-            state_dict[k] = from_numpy(v.numpy())
-
-        model_ = self.model_fn()
-        model_.load_state_dict(state_dict)
-
-        ndarrays_params = get_weights(model_)
-        params = ndarrays_to_parameters(ndarrays_params)
-        return params, {}
+        return None, {}
 
     def configure_evaluate(self, server_round, parameters, client_manager):
         # Discard Clients
@@ -127,17 +127,15 @@ class Central(Strategy):
         return None, {}
 
     def evaluate(self, server_round: int, parameters: Parameters):
-        parameters_ndarrays = parameters_to_ndarrays(parameters)
         self.model = self.model_fn()
-        set_weights(self.model, parameters_ndarrays)
+        self._set_model_params()
         self.model.to(self.device)
-
         trainloader, _valloader = load_data(self.partition_id, self.num_clients, self.batch_size)
         valloader = load_validation_data(self.num_clients)
         log(INFO, f"[ROUND {server_round}] Global Model Fit")
         model_path = Path(RESULT_PATH / f"global.round.{server_round}.model.pth")
         train_loss = train(self.model, trainloader, self.local_epochs, self.device)
-        self._set_params()
+        self._update_params()
         log(INFO, f"[ROUND {server_round}] Global Model Test")
         val_labels, val_predictions = test_validation_prediction(self.model, valloader, self.device)
         val_loss = accuracy_score(val_labels, np.argmax(val_predictions, 1))
