@@ -206,6 +206,7 @@ def central_server_fn(context: Context):
         explainer_metrics,
         explainer_metrics_kwargs,
         parameters,
+        local_epochs=5,
     )
     config = ServerConfig(num_rounds=num_rounds, round_timeout=None)
 

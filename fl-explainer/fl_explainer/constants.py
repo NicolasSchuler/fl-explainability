@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 
 # Constants
-EXPERIMENT_NUMBER = 10
+EXPERIMENT_NUMBER = 11
 RESULT_PATH = Path(os.getcwd() + f"/results/experiment-{EXPERIMENT_NUMBER}/")
 SEED = 28467
 BACKGROUND_SIZE = 50
