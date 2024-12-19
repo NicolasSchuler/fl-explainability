@@ -33,9 +33,9 @@ from pytorch_grad_cam import (
 from pytorch_grad_cam.utils.model_targets import ClassifierOutputTarget
 
 from fl_explainer.constants import BACKGROUND_SIZE
-from fl_explainer.explanation import AttributionExplanation
 from fl_explainer.task import cifar10_classes, pytorch_transforms
 from fl_explainer.utils import timeit
+from fl_explainer.xai.explanation import AttributionExplanation
 
 
 def _generate_test_images(loader, device) -> Tuple[torch.Tensor, torch.Tensor]:
@@ -687,6 +687,21 @@ def calc_pytorch_gradcam_kpca(
     background_labels=None,
     return_raw=False,
 ) -> AttributionExplanation:
+    """Generates Explanation with GradCam_KPCA
+
+    Args:
+        net (torch.Module): Pytorch model that is going to be explained
+        loader (Dataset): Dataset that will be loaded data from except if `x_batch` and `y_batch` is provided, than this will be used
+        device (torch.device): Device to be used for running the PyTorch model `net`
+        x_batch (numpy.ndarray): If `x_batch` and `y_batch` is provided these will be used
+        y_batch (numpy.ndarray): If `x_batch` and `y_batch` is provided these will be used
+        background_images (numpy.ndarray): Background images that may be used by the specific explainer
+        background_labels (numpy.ndarray): Labels of the Background images
+        return_raw (bool): If explanation shall be provided in an unprocessed manner directly from the Library, otherwise the explanation is formatted in a standardized manner.
+
+    Returns:
+        AttributionExplanation: Generated Explanation with this method
+    """
     return _calc_pytorch_gradcam(
         net,
         loader,

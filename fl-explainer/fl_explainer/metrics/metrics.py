@@ -1,14 +1,17 @@
+import collections
 import gzip
 import pickle
 import random
 import time
-from logging import DEBUG
+from logging import DEBUG, INFO
 from pathlib import Path
 from typing import Optional, Tuple
 
 import numpy as np
 import quantus
 import torch
+import torchvision.transforms as transforms
+from captum.robust import FGSM, PGD, AttackComparator
 from flwr.common import log
 
 from fl_explainer.common import ExplainerMethods, ExplainerMetrics
@@ -18,10 +21,11 @@ from fl_explainer.exceptions import (
     MetricNotImplemented,
     NotSupported,
 )
-from fl_explainer.explainer import Explainer
-from fl_explainer.irof.scoring_metric import Measures
+from fl_explainer.metrics.irof.scoring_metric import Measures
 from fl_explainer.task import cifar10_classes, pytorch_transforms
 from fl_explainer.utils import cleanup
+from fl_explainer.xai.explainer import Explainer
+from fl_explainer.xai.explanation import AttributionExplanation
 
 
 class Metric:
@@ -76,6 +80,7 @@ class Metric:
             torch.from_numpy(kwargs["x_background"]),
             torch.from_numpy(kwargs["y_background"]),
         )
+        assert isinstance(result, AttributionExplanation)
 
         attribution = result.attribution  # pyright: ignore
         log(DEBUG, f"[Metric] Attribution Shape: {attribution.shape}")
@@ -297,7 +302,7 @@ class Metric:
                 result = (
                     sensitivity_max(
                         explanation_func=self._explainer_func_captum,
-                        inputs=torch.from_numpy(x_batch).float().requires_grad_(True),
+                        inputs=torch.from_numpy(x_batch).float(),
                         target=torch.from_numpy(y_batch).long(),
                         x_background=x_background,
                         y_background=y_background,
@@ -373,6 +378,49 @@ class Metric:
                 score, iterations = measure.compute_batch(x, a, y, IAUC=False, IROF=False)["DAUC"]
                 iterations_np = torch.stack(iterations).detach().cpu().numpy()
                 result = {"score": score.detach().cpu().numpy(), "iterations": iterations_np}
+            case ExplainerMetrics.CAPTUM_ATTACK_COMPARATOR:
+                ModelResult = collections.namedtuple("ModelResults", "accuracy logit softmax")
+
+                pgd = PGD(self.model, torch.nn.CrossEntropyLoss(reduction="none"), lower_bound=-1, upper_bound=1)
+                fgsm = FGSM(self.model, lower_bound=-1, upper_bound=1)
+
+                def attack_metric(model_out, target):
+                    log(INFO, f"Model out: {model_out}")
+                    if isinstance(target, int):
+                        target = torch.tensor([target]).long().to(self.device)
+                    reshaped_target = target.reshape(len(target), 1)
+                    logit = torch.gather(model_out, 1, reshaped_target).detach()
+                    _, pred = torch.max(model_out, dim=1)
+                    acc = (pred == target).float()
+                    softmax_score = torch.gather(torch.nn.functional.softmax(model_out), 1, reshaped_target).detach()
+                    return ModelResult(accuracy=acc, logit=logit, softmax=softmax_score)
+
+                normalize = transforms.Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5))
+                comparator = AttackComparator(forward_func=self.model, metric=attack_metric, preproc_fn=normalize)
+                comparator.add_attack(transforms.RandomRotation(degrees=30), "Random Rotation", num_attempts=100)
+                comparator.add_attack(transforms.GaussianBlur(kernel_size=3), "Gaussian Blur", num_attempts=100)
+                comparator.add_attack(
+                    fgsm,
+                    "FGSM",
+                    attack_kwargs={"epsilon": 0.15},
+                    apply_before_preproc=False,
+                    additional_attack_arg_names=["target"],
+                    num_attempts=100,
+                )
+                comparator.add_attack(
+                    pgd,
+                    "PGD",
+                    num_attempts=100,
+                    apply_before_preproc=False,
+                    attack_kwargs={"radius": 0.13, "step_size": 0.02, "step_num": 10},
+                    additional_attack_arg_names=["target"],
+                )
+                comparator.evaluate(
+                    torch.from_numpy(x_batch).to(self.device),
+                    target=torch.from_numpy(y_batch).long().to(self.device),
+                    perturbations_per_eval=10,
+                )
+                result = comparator.summary()
             case _:
                 raise MetricNotImplemented
         end = time.perf_counter()
@@ -387,6 +435,12 @@ class Metric:
 
         self.history.append(entry)
         return result
+
+    def __del__(self):
+        del self.history
+        del self.model
+        del self.explainer
+        cleanup()
 
     def _sample_from_loader(
         self,

@@ -10,8 +10,8 @@ from fl_explainer.utils import perturb_fn_random_noise, perturb_fn_squares
 
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 explainer_methods: List[ExplainerMethods] = [
-    ExplainerMethods.CAPTUM_SALIENCY,
-    # ExplainerMethods.CAPTUM_DEEPLIFT_SHAP,
+    # ExplainerMethods.CAPTUM_SALIENCY,
+    ExplainerMethods.CAPTUM_DEEPLIFT_SHAP,
     # ExplainerMethods.CAPTUM_GRADIENT_SHAP,
     # ExplainerMethods.SHAP_GRADIENT_EXPLAINER,
     # ExplainerMethods.PYTORCH_GRAD_CAM,
@@ -33,6 +33,7 @@ explainer_methods: List[ExplainerMethods] = [
 ]
 explainer_methods_kwargs: Dict[ExplainerMethods, Dict] = {}
 explainer_metrics: List[ExplainerMetrics] = [
+    ExplainerMetrics.CAPTUM_ATTACK_COMPARATOR,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_INFIDELITY,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_SELECTIVITY,
     ExplainerMetrics.QUANTUS_ROBUSTNESS_MAX_SENSITIVITY,
@@ -244,7 +245,7 @@ explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
     ExplainerMetrics.CAPTUM_SENSITIVITY: {
         "perturb_func": perturb_fn_random_noise,
         "n_perturb_samples": 100,
-        "max_examples_per_batch": 100,
+        "max_examples_per_batch": 10,
         "norm_ord": "fro",
     },
 }

@@ -24,8 +24,7 @@ from sklearn.metrics import accuracy_score
 
 from fl_explainer.common import ExplainerMethods, ExplainerMetrics
 from fl_explainer.constants import RESULT_PATH
-from fl_explainer.explainer import Explainer
-from fl_explainer.metrics import Metric
+from fl_explainer.metrics.metrics import Metric
 from fl_explainer.models import get_model
 from fl_explainer.settings import (
     device,
@@ -44,6 +43,7 @@ from fl_explainer.task import (
     train,
 )
 from fl_explainer.utils import cleanup, save_model
+from fl_explainer.xai.explainer import Explainer
 
 
 class FlowerClient(Client):

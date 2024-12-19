@@ -5,7 +5,7 @@ from typing import Callable
 import torch
 
 from fl_explainer.common import ExplainerMethods
-from fl_explainer.explanation import Explanation
+from fl_explainer.xai.explanation import Explanation
 
 
 class Explainer(ABC):

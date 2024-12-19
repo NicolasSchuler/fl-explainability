@@ -1,6 +1,6 @@
 import torch
 
-from fl_explainer.irof.pixel_manipulation import PixelManipulationBase
+from fl_explainer.metrics.irof.pixel_manipulation import PixelManipulationBase
 
 
 class PixelRelevancyDataset(PixelManipulationBase):

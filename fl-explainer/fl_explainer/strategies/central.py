@@ -20,8 +20,7 @@ from torch.nn import Module
 
 from fl_explainer.common import ExplainerMethods, ExplainerMetrics
 from fl_explainer.constants import RESULT_PATH
-from fl_explainer.explainer import Explainer
-from fl_explainer.metrics import Metric
+from fl_explainer.metrics.metrics import Metric
 from fl_explainer.models import get_model
 from fl_explainer.settings import (
     device,
@@ -37,6 +36,7 @@ from fl_explainer.task import (
     train,
 )
 from fl_explainer.utils import cleanup, save_model
+from fl_explainer.xai.explainer import Explainer
 
 
 class Central(Strategy):
@@ -190,6 +190,11 @@ class Central(Strategy):
         )
         del metric_instance
 
+    def __del__(self):
+        log(DEBUG, "[GLOBAL] Delete Strategy Instance")
+        del self.model
+        cleanup()
+
 
 @staticmethod
 def central_server_fn(context: Context):
@@ -206,7 +211,6 @@ def central_server_fn(context: Context):
         explainer_metrics,
         explainer_metrics_kwargs,
         parameters,
-        local_epochs=5,
     )
     config = ServerConfig(num_rounds=num_rounds, round_timeout=None)
 

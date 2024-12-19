@@ -1,7 +1,7 @@
 from enum import StrEnum, unique
 
 from fl_explainer.exceptions import ExplainerNotImplemented, ExplainerUnsupported
-from fl_explainer.methods import (
+from fl_explainer.xai.methods import (
     calc_captum_deconvolution,
     calc_captum_deeplift,
     calc_captum_deeplift_shap,
@@ -168,6 +168,7 @@ class ExplainerMethods(StrEnum):
 
 @unique
 class ExplainerMetrics(StrEnum):
+    CAPTUM_ATTACK_COMPARATOR = "metric.captum.attack_comparator"
     CAPTUM_INFIDELITY = "metric.captum.infidelity"
     CAPTUM_SENSITIVITY = "metric.captum.sensitivity"
     DAUC = "metric.misc.dauc"

@@ -2,7 +2,7 @@ import numpy as np
 import torch
 from skimage.segmentation import slic
 
-from fl_explainer.irof.pixel_manipulation import PixelManipulationBase
+from fl_explainer.metrics.irof.pixel_manipulation import PixelManipulationBase
 
 
 class IrofDataset(PixelManipulationBase):

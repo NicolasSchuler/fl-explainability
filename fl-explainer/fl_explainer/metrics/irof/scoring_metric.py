@@ -3,8 +3,8 @@ import torch
 import torch.nn.functional as F
 from sklearn.metrics import auc
 
-from fl_explainer.irof.irof import IrofDataset
-from fl_explainer.irof.pixel_relevancy import PixelRelevancyDataset
+from fl_explainer.metrics.irof.irof import IrofDataset
+from fl_explainer.metrics.irof.pixel_relevancy import PixelRelevancyDataset
 
 
 class Measures:

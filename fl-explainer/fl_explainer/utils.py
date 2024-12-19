@@ -14,7 +14,14 @@ from fl_explainer.exceptions import NotSupported
 
 # Wrapper functions
 def timeit(func):
-    """Measures function execution time and logs as INFO."""
+    """Measures function execution time and logs as DEBUG
+
+    Args:
+        func (Callable): Function to wrap
+
+    Returns:
+        Wrapped function
+    """
 
     def wrapper(*args, **kwargs):
         start = time.perf_counter()
@@ -24,6 +31,8 @@ def timeit(func):
         log(DEBUG, f"Function: {func.__name__}, time: {elapsed:.6f} seconds")
         return result
 
+    # Ensure Documentation gets forwarded
+    wrapper.__doc__ = func.__doc__
     return wrapper
 
 
@@ -35,12 +44,15 @@ def cleanup():
 
 
 @staticmethod
-def save_model(net, filepath: Path):
+def save_model(net: torch.nn.Module, filepath: Path):
+    """Saves PyTorch model `net` to `filepath`"""
+    assert filepath.exists()
     torch.save(net.state_dict(), filepath)
 
 
 @staticmethod
-def perturb_fn_random_noise(inputs: torch.Tensor, device):
+def perturb_fn_random_noise(inputs: torch.Tensor, device: torch.device):
+    """Perturbates inputs by adding random noise to it"""
     log(DEBUG, f"Perturb Inputs: {inputs.shape}")
     noise = torch.tensor(np.random.normal(0, 0.003, inputs.shape)).float().to(device)
     return noise, (inputs - noise)
@@ -49,6 +61,14 @@ def perturb_fn_random_noise(inputs: torch.Tensor, device):
 @staticmethod
 @infidelity_perturb_func_decorator(False)
 def perturb_fn_custom_filter(inputs: torch.Tensor):
+    """Perturbates `inputs` by doing an elastic transformation, followed by a gau_blur and lastly a color jittering
+
+    Args:
+        inputs: Input Tensor to perturbate
+
+    Returns:
+        Perturbated `inputs` Tensor
+    """
     from torchvision.transforms import v2
 
     elastic_transformer = v2.ElasticTransform(alpha=33)
@@ -62,6 +82,17 @@ def perturb_fn_custom_filter(inputs: torch.Tensor):
 @staticmethod
 @infidelity_perturb_func_decorator(False)
 def perturb_fn_squares(inputs: torch.Tensor):
+    """Perturbates square patches of `inputs` of size 9 by setting it to 0
+
+    Args:
+        inputs: Input Tensor to perturbate
+
+    Returns:
+        Perturbated `inputs` Tensor
+
+    Raises:
+        NotSupported: If `inputs` Tensor format is not supported format (see code)
+    """
     device = inputs.get_device()
     c, w, h = None, None, None
     if inputs.ndim == 3:
@@ -90,7 +121,8 @@ def perturb_fn_squares(inputs: torch.Tensor):
 
 
 @staticmethod
-def module2traced(module, inputs):
+def module2traced(module: torch.nn.Module, inputs: torch.Tensor):
+    """Traces the function activation of `inputs` through the given PyTorch `module`"""
     handles, modules = [], []
 
     def trace(module, inputs, outputs):
