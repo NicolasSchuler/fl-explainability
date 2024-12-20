@@ -9,11 +9,14 @@ from fl_explainer.common import ExplainerMethods, ExplainerMetrics
 from fl_explainer.utils import perturb_fn_random_noise, perturb_fn_squares
 
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+# Normally 100-150
+N_PERTURB_SAMPLES = 100
 explainer_methods: List[ExplainerMethods] = [
     # ExplainerMethods.CAPTUM_SALIENCY,
-    ExplainerMethods.CAPTUM_DEEPLIFT_SHAP,
+    # ExplainerMethods.CAPTUM_DEEPLIFT_SHAP,
     # ExplainerMethods.CAPTUM_GRADIENT_SHAP,
     # ExplainerMethods.SHAP_GRADIENT_EXPLAINER,
+    # ExplainerMethods.SHAP_DEEP_EXPLAINER,
     # ExplainerMethods.PYTORCH_GRAD_CAM,
     # ExplainerMethods.PYTORCH_GRAD_CAM_ELEMENTWISE,
     # ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS,
@@ -27,13 +30,13 @@ explainer_methods: List[ExplainerMethods] = [
     # ExplainerMethods.CAPTUM_DECONVOLUTION,
     # ExplainerMethods.CAPTUM_GUIDED_BACKPROP,
     # ExplainerMethods.CAPTUM_INPUT_X_GRADIENT,
-    # ExplainerMethods.CAPTUM_INTEGRATED_GRADIENTS,
+    ExplainerMethods.CAPTUM_INTEGRATED_GRADIENTS,
     # ExplainerMethods.CAPTUM_GUIDED_GRADCAM,
     # ExplainerMethods.PYTHON_LIME,
 ]
 explainer_methods_kwargs: Dict[ExplainerMethods, Dict] = {}
 explainer_metrics: List[ExplainerMetrics] = [
-    ExplainerMetrics.CAPTUM_ATTACK_COMPARATOR,
+    # ExplainerMetrics.CAPTUM_ATTACK_COMPARATOR,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_INFIDELITY,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_SELECTIVITY,
     ExplainerMetrics.QUANTUS_ROBUSTNESS_MAX_SENSITIVITY,
@@ -68,7 +71,7 @@ explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
         "return_aggregate": False,
     },
     ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION: {
-        "nr_runs": 250,
+        "nr_runs": N_PERTURB_SAMPLES,
         "subset_size": 32,
         "perturb_baseline": "black",
         "similarity_func": quantus.similarity_func.correlation_pearson,
@@ -100,7 +103,7 @@ explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
     },
     ExplainerMetrics.QUANTUS_ROBUSTNESS_MAX_SENSITIVITY: {
         # reduce number for other xai methods
-        "nr_samples": 250,
+        "nr_samples": N_PERTURB_SAMPLES,
         "lower_bound": 0.2,
         "upper_bound": 0.8,
         "norm_numerator": quantus.norm_func.l2_norm,
@@ -110,7 +113,7 @@ explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
         "normalise": True,
     },
     ExplainerMetrics.QUANTUS_ROBUSTNESS_AVG_SENSITIVITY: {
-        "nr_samples": 250,
+        "nr_samples": N_PERTURB_SAMPLES,
         "lower_bound": 0.2,
         "upper_bound": 0.8,
         "norm_numerator": quantus.norm_func.l2_norm,
@@ -122,7 +125,7 @@ explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
     ExplainerMetrics.QUANTUS_AXIOMATIC_NON_SENSITIVITY: {
         "abs": True,
         "eps": 1e-2,
-        "n_samples": 250,
+        "n_samples": N_PERTURB_SAMPLES,
         "normalise": True,
         "perturb_baseline": "black",
         "perturb_func": quantus.perturb_func.baseline_replacement_by_indices,
@@ -141,7 +144,7 @@ explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
         "normalise": True,
     },
     ExplainerMetrics.QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE: {
-        "nr_samples": 200,
+        "nr_samples": N_PERTURB_SAMPLES,
         "perturb_std": 0.2,
         "normalise": True,
         "perturb_mean": 0.01,
@@ -159,14 +162,6 @@ explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
         "features_in_step": 2,
         "normalise": True,
         "perturb_baseline": "black",
-    },
-    ExplainerMetrics.QUANTUS_FAITHFULNESS_MONOTONICITY_CORRELATION: {
-        "nr_samples": 100,
-        "eps": 1e-4,
-        "features_in_step": 2,
-        "normalise": True,
-        "perturb_baseline": "uniform",
-        "similarity_func": quantus.similarity_func.correlation_spearman,
     },
     ExplainerMetrics.QUANTUS_FAITHFULNESS_ESTIMATE: {
         "features_in_step": 1,
@@ -238,13 +233,13 @@ explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
     ExplainerMetrics.QUANTUS_LOCALISATION_POINTING_GAME: {},
     ExplainerMetrics.CAPTUM_INFIDELITY: {
         "perturb_func": perturb_fn_squares,
-        "n_perturb_samples": 100,
+        "n_perturb_samples": N_PERTURB_SAMPLES,
         "max_examples_per_batch": 100,
         "normalize": True,
     },
     ExplainerMetrics.CAPTUM_SENSITIVITY: {
         "perturb_func": perturb_fn_random_noise,
-        "n_perturb_samples": 100,
+        "n_perturb_samples": N_PERTURB_SAMPLES,
         "max_examples_per_batch": 10,
         "norm_ord": "fro",
     },

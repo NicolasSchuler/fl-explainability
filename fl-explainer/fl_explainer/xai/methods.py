@@ -1,4 +1,5 @@
 import random
+from logging import DEBUG
 from typing import Any, Tuple
 
 import numpy as np
@@ -16,6 +17,7 @@ from captum.attr import (
     IntegratedGradients,
     Saliency,
 )
+from flwr.common import log
 from pytorch_grad_cam import (
     KPCA_CAM,
     AblationCAM,
@@ -91,7 +93,27 @@ def calc_shap_deepexplainer(
     background_images=None,
     background_labels=None,
 ):
-    raise NotImplementedError
+    net.zero_grad()
+    test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch, device)
+    background_images, background_labels = _reconcile_background_images(
+        loader, background_images, background_labels, device
+    )
+    with torch.enable_grad():
+        e = shap.DeepExplainer(net, background_images)
+        # num_samples X input_shape X num_model_outputs
+        shap_values = e.shap_values(test_images)
+    predictions = net(test_images).detach().cpu().numpy()
+    log(DEBUG, f"SHAP-VALUES: {shap_values.shape}")
+    # num_samples X num_model_outputs X Input shape (w,h,c)
+    attribution = np.transpose(shap_values, axes=(0, 4, 2, 3, 1))
+    test_images_formatted = np.swapaxes(np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2)
+    del e
+    return AttributionExplanation(
+        attribution,
+        (test_images_formatted * 0.5 + 0.5),
+        test_labels.detach().cpu().numpy(),
+        predictions,
+    )
 
 
 @timeit
@@ -109,10 +131,14 @@ def calc_shap_gradient_exaplainer(
     background_images, background_labels = _reconcile_background_images(
         loader, background_images, background_labels, device
     )
-    e = shap.GradientExplainer(net, background_images, batch_size=50)
-    shap_values = e.shap_values(test_images)
+    with torch.enable_grad():
+        e = shap.GradientExplainer(net, background_images, batch_size=50)
+        # num_samples X input_shape X num_model_outputs
+        shap_values = e.shap_values(test_images)
     predictions = net(test_images).detach().cpu().numpy()
-    attribution = np.transpose(shap_values, (4, 0, 2, 3, 1))
+    log(DEBUG, f"SHAP-VALUES: {shap_values.shape}")
+    # num_samples X num_model_outputs X Input shape (w,h,c)
+    attribution = np.transpose(shap_values, axes=(0, 4, 2, 3, 1))
     test_images_formatted = np.swapaxes(np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2)
     del e
     return AttributionExplanation(

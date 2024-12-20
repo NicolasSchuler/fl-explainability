@@ -92,6 +92,7 @@ class ExplainerMethods(StrEnum):
     def get_calculate_func(self):
         match self:
             case ExplainerMethods.SHAP_DEEP_EXPLAINER:
+                # return calc_shap_deepexplainer
                 raise ExplainerUnsupported
             case ExplainerMethods.CAPTUM_INTEGRATED_GRADIENTS:
                 return calc_captum_integrated_gradients
@@ -114,7 +115,7 @@ class ExplainerMethods(StrEnum):
             case ExplainerMethods.CAPTUM_LRP:
                 raise ExplainerUnsupported
             case ExplainerMethods.CAPTUM_LIME:
-                raise ExplainerUnsupported
+                return calc_python_lime
             case ExplainerMethods.PYTORCH_GRAD_CAM:
                 return calc_pytorch_gradcam
             case ExplainerMethods.PYTORCH_GRAD_CAM_HIRES:

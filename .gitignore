@@ -9,4 +9,4 @@ pyrightconfig.json
 *.log
 logs/
 analysis/old
-
+docs/

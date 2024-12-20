@@ -190,11 +190,6 @@ class Central(Strategy):
         )
         del metric_instance
 
-    def __del__(self):
-        log(DEBUG, "[GLOBAL] Delete Strategy Instance")
-        del self.model
-        cleanup()
-
 
 @staticmethod
 def central_server_fn(context: Context):

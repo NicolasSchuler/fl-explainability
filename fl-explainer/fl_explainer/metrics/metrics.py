@@ -3,14 +3,13 @@ import gzip
 import pickle
 import random
 import time
-from logging import DEBUG, INFO
+from logging import DEBUG
 from pathlib import Path
 from typing import Optional, Tuple
 
 import numpy as np
 import quantus
 import torch
-import torchvision.transforms as transforms
 from captum.robust import FGSM, PGD, AttackComparator
 from flwr.common import log
 
@@ -87,19 +86,19 @@ class Metric:
         if result.attribution.ndim == 5:  # pyright: ignore
             # SHAP Library case -> Gives per class attribution samples x class x channel x width x height
             predictions_index = result.attribution_predictions.argmax(axis=1)  # pyright: ignore
-            attribution = np.sum(  # Quantus requires only one dimension for attribution
-                np.transpose(
-                    np.array(
-                        [
-                            result.attribution[i][predictions_index[i]]  # pyright: ignore
-                            for i in range(len(result.attribution))  # pyright: ignore
-                        ]
-                    ),
-                    axes=[0, 3, 1, 2],
-                ),
-                axis=1,
-                keepdims=True,
-            )
+            log(DEBUG, f"[Metric] Predictions Index: {predictions_index}")
+            log(DEBUG, f"[Metric] Attribution Shape: {result.attribution.shape}")
+            number_samples = len(inputs)
+            # ->number_samples X Input shape (w,h,c)
+
+            attribution = np.array([result.attribution[i][predictions_index[i]] for i in range(number_samples)])
+            log(DEBUG, f"[Metric] After Selection: {attribution.shape}")
+            # ->number_samples X input shape (w, h, 1)
+            attribution = np.sum(attribution, axis=3, keepdims=True)
+            log(DEBUG, f"[Metric] After summation: {attribution.shape}")
+            # ->number_samples X shape (1, w, h)
+            attribution = np.transpose(attribution, axes=(0, 3, 1, 2))
+
         elif result.attribution.ndim == 3:  # pyright: ignore
             # Pytorch gradcam gives only single value back  and squeezes -> samples x width x height
             attribution = np.expand_dims(attribution, axis=1)
@@ -379,13 +378,15 @@ class Metric:
                 iterations_np = torch.stack(iterations).detach().cpu().numpy()
                 result = {"score": score.detach().cpu().numpy(), "iterations": iterations_np}
             case ExplainerMetrics.CAPTUM_ATTACK_COMPARATOR:
+                import torchvision.transforms as transforms
+
                 ModelResult = collections.namedtuple("ModelResults", "accuracy logit softmax")
 
                 pgd = PGD(self.model, torch.nn.CrossEntropyLoss(reduction="none"), lower_bound=-1, upper_bound=1)
                 fgsm = FGSM(self.model, lower_bound=-1, upper_bound=1)
 
                 def attack_metric(model_out, target):
-                    log(INFO, f"Model out: {model_out}")
+                    log(DEBUG, f"Model out: {model_out}")
                     if isinstance(target, int):
                         target = torch.tensor([target]).long().to(self.device)
                     reshaped_target = target.reshape(len(target), 1)
