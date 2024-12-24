@@ -277,7 +277,7 @@ class Metric:
                     y_background=y_background,
                 )
                 # Add padding to attribution because captum requires attribution and input to be the same shape
-                padding = np.zeros((10, 1, 32, 32))
+                padding = np.zeros((10, 1, 28, 28))
                 attribution_ = (
                     torch.from_numpy(np.append(np.append(attribution, padding, axis=1), padding, axis=1))
                     .to(self.device)
