@@ -1,5 +1,0 @@
-# Profile python program
-py-spy record -o profile.svg -- flwr run
-
-# Profile with memray
-memray run --native -o memray_flwr.bin ../.envs/flower/bin/flwr run
