@@ -674,7 +674,7 @@ def calc_pytorch_gradcam_full(
     with torch.enable_grad():
         with FullGrad(model=net, target_layers=[]) as cam:
             targets = [ClassifierOutputTarget(test_labels[i]) for i in range(len(test_labels))]
-            attribution = cam(test_images, targets=targets, aug_smooth=True, eigen_smooth=True)
+            attribution = cam(test_images, targets=targets)
             predictions = cam.outputs
     if return_raw:
         return test_images, attribution, targets
@@ -761,7 +761,7 @@ def _calc_pytorch_gradcam(
     with torch.enable_grad():
         with method(model=net, target_layers=target_layers) as cam:
             targets = [ClassifierOutputTarget(int(test_labels[i])) for i in range(len(test_labels))]
-            attribution = cam(test_images, targets=targets, aug_smooth=True, eigen_smooth=True)
+            attribution = cam(test_images, targets=targets)
             predictions = cam.outputs
 
     if return_raw:
