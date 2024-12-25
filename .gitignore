@@ -11,3 +11,4 @@ logs/
 analysis/old
 docs/
 experiment--1
+*.ods
