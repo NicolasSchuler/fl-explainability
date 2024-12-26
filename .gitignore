@@ -12,3 +12,6 @@ analysis/old
 docs/
 experiment--1
 *.ods
+collage.py
+comparison.qmd
+*_files/
