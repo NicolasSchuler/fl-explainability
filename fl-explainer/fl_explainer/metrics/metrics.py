@@ -277,7 +277,7 @@ class Metric:
                     y_background=y_background,
                 )
                 # Add padding to attribution because captum requires attribution and input to be the same shape
-                padding = np.zeros((10, 1, 28, 28))
+                padding = np.zeros((10, 1, 32, 32))
                 attribution_ = (
                     torch.from_numpy(np.append(np.append(attribution, padding, axis=1), padding, axis=1))
                     .to(self.device)
@@ -319,6 +319,7 @@ class Metric:
                     irof_segments=IROF_SEGMENTS_SIZE,
                     normalize=True,
                     baseline_color=black,
+                    clip01=True,
                 )
                 attribution = self._explainer_func_callable(
                     self.model,
@@ -341,6 +342,7 @@ class Metric:
                     irof_segments=IROF_SEGMENTS_SIZE,
                     normalize=True,
                     baseline_color=black,
+                    clip01=True,
                 )
                 attribution = self._explainer_func_callable(
                     self.model,
@@ -363,6 +365,7 @@ class Metric:
                     irof_segments=IROF_SEGMENTS_SIZE,
                     normalize=True,
                     baseline_color=black,
+                    clip01=True,
                 )
                 attribution = self._explainer_func_callable(
                     self.model,

@@ -12,18 +12,18 @@ device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 # Normally 100-150
 N_PERTURB_SAMPLES = 100
 explainer_methods: List[ExplainerMethods] = [
-    # ExplainerMethods.CAPTUM_SALIENCY,
+    ExplainerMethods.CAPTUM_SALIENCY,
     # ExplainerMethods.CAPTUM_DEEPLIFT_SHAP,
     # ExplainerMethods.CAPTUM_GRADIENT_SHAP,
     # ExplainerMethods.PYTORCH_GRAD_CAM,
-    # ExplainerMethods.PYTORCH_GRAD_CAM_ELEMENTWISE,
     # ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS,
     # ExplainerMethods.PYTORCH_GRAD_CAM_X,
     # ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN,
     # ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN_GRAD,
-    # ExplainerMethods.PYTORCH_GRAD_CAM_LAYER,
-    # ExplainerMethods.PYTORCH_GRAD_CAM_FULL,
-    ExplainerMethods.PYTORCH_GRAD_CAM_KPCA,
+    # ExplainerMethods.PYTORCH_GRAD_CAM_KPCA,
+    # ExplainerMethods.PYTORCH_GRAD_CAM_ABLATION,
+    # ExplainerMethods.PYTORCH_GRAD_CAM_HIRES,
+    # ExplainerMethods.PYTORCH_GRAD_CAM_SCORE,
     # ExplainerMethods.CAPTUM_DEEPLIFT,
     # ExplainerMethods.CAPTUM_DECONVOLUTION,
     # ExplainerMethods.CAPTUM_GUIDED_BACKPROP,
@@ -35,27 +35,20 @@ explainer_methods: List[ExplainerMethods] = [
 explainer_methods_kwargs: Dict[ExplainerMethods, Dict] = {}
 explainer_metrics: List[ExplainerMetrics] = [
     # ExplainerMetrics.CAPTUM_ATTACK_COMPARATOR,
-    ExplainerMetrics.QUANTUS_FAITHFULNESS_INFIDELITY,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_SELECTIVITY,
-    ExplainerMetrics.QUANTUS_ROBUSTNESS_AVG_SENSITIVITY,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION,
-    ExplainerMetrics.QUANTUS_FAITHFULNESS_MONOTONICITY,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_ESTIMATE,
-    ExplainerMetrics.QUANTUS_FAITHFULNESS_SENSITIVITY_N,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_ROAD,
     ExplainerMetrics.QUANTUS_COMPLEXITY_SPARSENESS,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_PIXEL_FLIPPING,
-    ExplainerMetrics.QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_REGION_PERTURBATION,
-    ExplainerMetrics.QUANTUS_RANDOMISATION_MPRT,
-    ExplainerMetrics.QUANTUS_RANDOMISATION_RANDOM_LOGIT,
-    # ExplainerMetrics.PYTORCH_GRADCAM_ROAD_MOST_RELEVANT_FIRST,
-    # ExplainerMetrics.PYTORCH_GRADCAM_ROAD_LEAST_RELEVANT_FIRST,
     ExplainerMetrics.CAPTUM_INFIDELITY,
     ExplainerMetrics.IROF,
-    ExplainerMetrics.DAUC,
     ExplainerMetrics.IAUC,
-    ExplainerMetrics.CAPTUM_SENSITIVITY,
+    ExplainerMetrics.QUANTUS_RANDOMISATION_MPRT,  # NOT FOR LONG TAKING METHODS
+    ExplainerMetrics.QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE,  # NOT FOR LONG TAKING METHODS
+    ExplainerMetrics.QUANTUS_ROBUSTNESS_AVG_SENSITIVITY,  # NOT FOR LONG TAKING METHODS
+    ExplainerMetrics.CAPTUM_SENSITIVITY,  # NOT FOR LONG TAKING METHODS
 ]
 explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
     ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION: {
@@ -110,23 +103,11 @@ explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
         "norm_numerator": quantus.similarity_func.distance_euclidean,
         "norm_denominator": quantus.similarity_func.distance_euclidean,
     },
-    ExplainerMetrics.QUANTUS_FAITHFULNESS_MONOTONICITY: {
-        "features_in_step": 2,
-        "normalise": True,
-        "perturb_baseline": "black",
-    },
     ExplainerMetrics.QUANTUS_FAITHFULNESS_ESTIMATE: {
         "features_in_step": 1,
         "normalise": True,
         "similarity_func": quantus.similarity_func.correlation_pearson,
         "perturb_baseline": "black",
-    },
-    ExplainerMetrics.QUANTUS_FAITHFULNESS_SENSITIVITY_N: {
-        "features_in_step": 1,
-        "n_max_percentage": 0.8,
-        "similarity_func": quantus.similarity_func.correlation_pearson,
-        "perturb_baseline": "black",
-        "return_aggregate": False,
     },
     ExplainerMetrics.QUANTUS_FAITHFULNESS_ROAD: {
         "noise": 0.01,
@@ -149,19 +130,6 @@ explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
     },
     ExplainerMetrics.QUANTUS_RANDOMISATION_MPRT: {
         "similarity_func": quantus.similarity_func.correlation_spearman,
-        "normalise": True,
-    },
-    ExplainerMetrics.QUANTUS_RANDOMISATION_SMOOTH_MPRT: {
-        "similarity_func": quantus.similarity_func.correlation_spearman,
-        "normalise": True,
-    },
-    ExplainerMetrics.QUANTUS_RANDOMISATION_EFFICIENT_MPRT: {
-        "similarity_func": quantus.similarity_func.correlation_spearman,
-        "normalise": True,
-    },
-    ExplainerMetrics.QUANTUS_RANDOMISATION_RANDOM_LOGIT: {
-        "num_classes": 10,
-        "similarity_func": quantus.similarity_func.ssim,
         "normalise": True,
     },
     ExplainerMetrics.CAPTUM_INFIDELITY: {

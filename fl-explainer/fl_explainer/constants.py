@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 
 # Constants
-EXPERIMENT_NUMBER = 46
+EXPERIMENT_NUMBER = 4.1
 RESULT_PATH = Path(os.getcwd() + f"/results/experiment-{EXPERIMENT_NUMBER}/")
 SEED = 28467
 BACKGROUND_SIZE = 50
@@ -10,4 +10,4 @@ LR = 0.001
 MOMENTUM = 0.9
 TEST_SIZE = 0.2
 IROF_SEGMENTS_SIZE = 256
-LIME_NUM_SAMPLES = 1000
+LIME_NUM_SAMPLES = 500

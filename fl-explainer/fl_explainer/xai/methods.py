@@ -34,7 +34,7 @@ from pytorch_grad_cam import (
 )
 from pytorch_grad_cam.utils.model_targets import ClassifierOutputTarget
 
-from fl_explainer.constants import BACKGROUND_SIZE
+from fl_explainer.constants import BACKGROUND_SIZE, LIME_NUM_SAMPLES
 from fl_explainer.task import cifar10_classes, pytorch_transforms
 from fl_explainer.utils import timeit
 from fl_explainer.xai.explanation import AttributionExplanation
@@ -761,7 +761,7 @@ def _calc_pytorch_gradcam(
     with torch.enable_grad():
         with method(model=net, target_layers=target_layers) as cam:
             targets = [ClassifierOutputTarget(int(test_labels[i])) for i in range(len(test_labels))]
-            attribution = cam(test_images, targets=targets)
+            attribution = cam(test_images, targets=targets, eigen_smooth=True)
             predictions = cam.outputs
 
     if return_raw:
@@ -810,7 +810,7 @@ def calc_python_lime(
         x = np.moveaxis(test_images[i].detach().cpu().numpy(), 0, -1)
         label = int(test_labels[i].detach().cpu())
         explanation = explainer.explain_instance(
-            x, batch_predict, top_labels=len(cifar10_classes.keys()), hide_color=0, num_samples=1000
+            x, batch_predict, top_labels=len(cifar10_classes.keys()), hide_color=0, num_samples=LIME_NUM_SAMPLES
         )
         temp, _mask = explanation.get_image_and_mask(label, positive_only=False, num_features=5, hide_rest=True)
         att.append(torch.from_numpy(temp))
@@ -819,5 +819,5 @@ def calc_python_lime(
         torch.stack(att).detach().cpu().numpy(),
         test_images.detach().cpu().numpy(),
         test_labels.detach().cpu().numpy(),
-        torch.stack(predictions).detach().cpu().numpy(),
+        np.squeeze(torch.stack(predictions).detach().cpu().numpy(), 1),
     )
