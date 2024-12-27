@@ -117,7 +117,7 @@ def perturb_fn_squares(inputs: torch.Tensor):
         for j in range(start_y, end_y + 1):
             for c in range(c):
                 mask[c][i % w][j % h] = base
-    return inputs @ mask
+    return inputs * mask
 
 
 @staticmethod
