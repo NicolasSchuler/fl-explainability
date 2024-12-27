@@ -35,7 +35,7 @@ from pytorch_grad_cam import (
 from pytorch_grad_cam.utils.model_targets import ClassifierOutputTarget
 
 from fl_explainer.constants import BACKGROUND_SIZE, LIME_NUM_SAMPLES
-from fl_explainer.task import cifar10_classes, pytorch_transforms
+from fl_explainer.task import cifar10_classes, pytorch_transforms, zero_grad
 from fl_explainer.utils import timeit
 from fl_explainer.xai.explanation import AttributionExplanation
 
@@ -52,9 +52,9 @@ def _generate_test_images(loader, device) -> Tuple[torch.Tensor, torch.Tensor]:
         else:
             continue
     return (
-        torch.as_tensor(np.array([pytorch_transforms(loader[idxs[key]]["img"]) for key in sorted(idxs)]))
-        .to(device)
-        .requires_grad_(True),
+        torch.as_tensor(
+            np.array([pytorch_transforms(loader[idxs[key]]["img"]) for key in sorted(idxs)]), device=device
+        ).requires_grad_(True),
         torch.from_numpy(np.array(sorted(idxs))).to(device),
     )
 
@@ -93,7 +93,7 @@ def calc_shap_deepexplainer(
     background_images=None,
     background_labels=None,
 ):
-    net.zero_grad()
+    zero_grad(net)
     test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch, device)
     background_images, background_labels = _reconcile_background_images(
         loader, background_images, background_labels, device
@@ -126,7 +126,7 @@ def calc_shap_gradient_exaplainer(
     background_images=None,
     background_labels=None,
 ) -> AttributionExplanation:
-    net.zero_grad()
+    zero_grad(net)
     test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch, device)
     background_images, background_labels = _reconcile_background_images(
         loader, background_images, background_labels, device
@@ -218,7 +218,7 @@ def _calc_captum_no_baseline(
     x_batch=None,
     y_batch=None,
 ) -> AttributionExplanation:
-    net.zero_grad()
+    zero_grad(net)
     cap = method(net)
     test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch, device)
     targets = test_labels
@@ -267,7 +267,7 @@ def _calc_captum(
     background_images=None,
     background_labels=None,
 ) -> AttributionExplanation:
-    net.zero_grad()
+    zero_grad(net)
     deeplift_shap = method(net)
     test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch, device)
     background_images, background_labels = _reconcile_background_images(
@@ -364,7 +364,7 @@ def calc_captum_guided_gradcam(
     background_images=None,
     background_labels=None,
 ) -> AttributionExplanation:
-    net.zero_grad()
+    zero_grad(net)
     cap = GuidedGradCam(net, layer=net.features[0][0])
     test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch, device)
     targets = test_labels
@@ -667,7 +667,7 @@ def calc_pytorch_gradcam_full(
     background_labels=None,
     return_raw=False,
 ) -> AttributionExplanation | Any:
-    net.zero_grad()
+    zero_grad(net)
     test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch, device)
     predictions = None
 
@@ -753,7 +753,7 @@ def _calc_pytorch_gradcam(
     background_labels=None,
     return_raw=False,
 ) -> AttributionExplanation | Any:
-    net.zero_grad()
+    zero_grad(net)
     target_layers = [net.features[0][0]]
     test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch, device)
     predictions = None
@@ -791,7 +791,7 @@ def calc_python_lime(
     import torch.nn.functional as F
     from lime import lime_image
 
-    net.zero_grad()
+    zero_grad(net)
     test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch, device)
     explainer = lime_image.LimeImageExplainer()
 

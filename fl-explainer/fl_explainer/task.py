@@ -76,11 +76,13 @@ def load_data(partition_id: int, num_partitions: int, batch_size: int):
         batch_size=batch_size,
         shuffle=True,
         num_workers=4,
+        pin_memory=True,
     )
     testloader = DataLoader(
         partition_train_test["test"],  # pyright: ignore[reportArgumentType]
         batch_size=batch_size,
         num_workers=4,
+        pin_memory=True,
     )
     return trainloader, testloader
 
@@ -110,7 +112,7 @@ def train(net, trainloader, epochs: int, device):
         for batch in trainloader:
             images = batch["img"]
             labels = batch["label"]
-            optimizer.zero_grad()
+            optimizer.zero_grad(set_to_none=True)
             loss = criterion(net(images.to(device)), labels.to(device))
             loss.backward()
             optimizer.step()
@@ -151,11 +153,11 @@ def set_weights(net, parameters):
     net.load_state_dict(state_dict, strict=True)
 
 
-def test_validation_prediction(net, valloader, device):
+def test_validation_prediction(net, valloader, device, batch_size=32):
     net.eval()
     with torch.no_grad():
         loader = valloader.with_transform(apply_transforms)
-        dataloader = DataLoader(loader, batch_size=32, shuffle=False, num_workers=4)
+        dataloader = DataLoader(loader, batch_size=batch_size, shuffle=False, num_workers=4, pin_memory=True)
         results = []
         for batch in dataloader:
             outputs = net(batch["img"].to(device))
@@ -163,3 +165,9 @@ def test_validation_prediction(net, valloader, device):
         labels = np.array(valloader["label"])
         result = np.array(results)
         return labels, result
+
+
+@staticmethod
+def zero_grad(net: torch.nn.Module):
+    for param in net.parameters():
+        param.grad = None

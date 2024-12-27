@@ -48,6 +48,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             self.set_server_state()
             self.explainer_methods: List[ExplainerMethods] = kwargs.pop("explainer_methods", [])
             self.explainer_methods_kwargs: Dict[ExplainerMethods, Dict] = kwargs.pop("explainer_methods_kwargs", {})
+            self.batch_size = int(self.context.run_config["batch-size"])
             self.store_model: bool = bool(self.context.run_config["save-global-model"])
             self.store_explanations = bool(self.context.run_config["store-global-explanations"])
             self.explainer_metrics: List[ExplainerMetrics] = kwargs.pop("explainer_metrics", [])
@@ -77,9 +78,10 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                 num_clients = int(self.context.state.configs_records["config"]["num-clients"])  # pyright: ignore[reportArgumentType]
                 # Start evaluation on validation set
                 valloader = load_validation_data(num_clients)
-                val_labels, val_predictions = test_validation_prediction(net, valloader, self.device)
+                val_labels, val_predictions = test_validation_prediction(net, valloader, self.device, self.batch_size)
                 self._save_validation_results(val_labels, val_predictions, server_round)
 
+                net.eval()
                 if self.explainer_methods:
                     for method in self.explainer_methods:
                         log(INFO, f"[Global] evaluate, explanation with: {method}, in Round {server_round}")

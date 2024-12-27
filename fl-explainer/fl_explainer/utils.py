@@ -51,11 +51,10 @@ def save_model(net: torch.nn.Module, filepath: Path):
 
 
 @staticmethod
-def perturb_fn_random_noise(inputs: torch.Tensor, device: torch.device):
+def perturb_fn_random_noise(inputs: torch.Tensor, perturb_radius, device: torch.device):
     """Perturbates inputs by adding random noise to it"""
-    log(DEBUG, f"Perturb Inputs: {inputs.shape}")
-    noise = torch.tensor(np.random.normal(0, 0.003, inputs.shape)).float().to(device)
-    return noise, (inputs - noise)
+    noise = torch.tensor(np.random.normal(0, perturb_radius, inputs.shape), device=device).float()
+    return noise, (inputs.to(device) - noise)
 
 
 @staticmethod
@@ -112,7 +111,7 @@ def perturb_fn_squares(inputs: torch.Tensor):
     start_y = y - half
     end_y = y + half + 1
 
-    mask = torch.ones(c, w, h).to(device)
+    mask = torch.ones(c, w, h, device=device)
     for i in range(start_x, end_x + 1):
         for j in range(start_y, end_y + 1):
             for c in range(c):

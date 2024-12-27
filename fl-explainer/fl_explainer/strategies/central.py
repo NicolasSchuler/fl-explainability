@@ -137,7 +137,7 @@ class Central(Strategy):
         train_loss = train(self.model, trainloader, self.local_epochs, self.device)
         self._update_params()
         log(INFO, f"[ROUND {server_round}] Global Model Test")
-        val_labels, val_predictions = test_validation_prediction(self.model, valloader, self.device)
+        val_labels, val_predictions = test_validation_prediction(self.model, valloader, self.device, self.batch_size)
         val_loss = accuracy_score(val_labels, np.argmax(val_predictions, 1))
         self._save_validation_results(val_labels, val_predictions, server_round)
         log(INFO, f"[ROUND {server_round}] Global Model Explanations/Metrics")

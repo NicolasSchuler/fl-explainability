@@ -42,10 +42,7 @@ class Metric:
         elif isinstance(inputs, Tuple):
             res = ()
             for i in inputs:
-                log(DEBUG, f"[EXP]{i.shape}")
-                log(DEBUG, f"[EXP]{target.shape}")
                 attribution = self._explainer_func_callable(self.model, i, target, **kwargs)
-                log(DEBUG, f"[EXP]{attribution.shape}")
                 res = res + (torch.from_numpy(attribution),)
             return res
         else:
@@ -54,9 +51,6 @@ class Metric:
     def _explainer_func_callable(self, model: torch.nn.Module, inputs, targets, **kwargs):
         # TODO: Only AttributionExplanation are supported for now.
         cleanup()
-        log(DEBUG, f"[Metric] Input Type: {type(inputs)}")
-        log(DEBUG, f"[Metric] Input Shape: {inputs.shape}")
-        log(DEBUG, f"[Metric] Target Shape: {targets.shape}")
         inputs_ = None
         targets_ = None
         if isinstance(inputs, torch.Tensor):
@@ -312,7 +306,7 @@ class Metric:
                     .numpy()
                 )
             case ExplainerMetrics.IROF:
-                black = torch.zeros(3).to(self.device)
+                black = torch.zeros(3, device=self.device)
                 measure = Measures(
                     self.model,
                     batch_size=len(x_batch),

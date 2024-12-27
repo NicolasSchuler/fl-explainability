@@ -22,6 +22,10 @@ torch.set_float32_matmul_precision("high")
 # Optimize Convolution Layers
 cudnn.benchmark = True
 
+# Deactivate debug APIs
+torch.autograd.set_detect_anomaly(False)
+torch.autograd.profiler.profile(enabled=False)
+
 # Logging to file
 log_prefix = datetime.now().strftime("%d-%m-%Y %H-%M-%S")
 log_path = Path(RESULT_PATH / "logs")

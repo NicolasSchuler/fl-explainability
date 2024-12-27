@@ -122,7 +122,7 @@ class FlowerClient(Client):
                 del explainer
                 cleanup()
 
-        val_labels, val_predictions = test_validation_prediction(self.net, valloader, self.device)
+        val_labels, val_predictions = test_validation_prediction(self.net, valloader, self.device, self.batch_size)
         self._save_validation_results(val_labels, val_predictions, server_round)
 
         if self.store_model:
