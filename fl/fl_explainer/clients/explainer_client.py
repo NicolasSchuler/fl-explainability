@@ -1,6 +1,6 @@
 from logging import DEBUG, INFO
 from pathlib import Path
-from typing import Dict, List
+from typing import Callable, Dict, List
 
 import numpy as np
 import torch
@@ -49,7 +49,7 @@ class FlowerClient(Client):
     def __init__(
         self,
         context: Context,
-        net: torch.nn.Module,
+        model_fn: Callable[[], torch.nn.Module],
         device: torch.device,
         explainer_methods: List[ExplainerMethods],
         explainer_methods_kwargs: Dict[ExplainerMethods, Dict],
@@ -58,7 +58,7 @@ class FlowerClient(Client):
     ):
         self.device = device
         self.client_state = context.state
-        self.net = net
+        self.net = model_fn()
         self.partition_id = int(context.node_config["partition-id"])
         self.num_partitions = int(context.node_config["num-partitions"])
 
@@ -73,7 +73,6 @@ class FlowerClient(Client):
         self.explainer_methods_kwargs = explainer_methods_kwargs
         self.explainer_metrics = explainer_metrics
         self.explainer_metrics_kwargs = explainer_metrics_kwargs
-        cleanup()
 
     def fit(self, ins: FitIns) -> FitRes:
         server_round = int(ins.config["server_round"])
@@ -207,10 +206,9 @@ class FlowerClient(Client):
 
 @staticmethod
 def explainer_client_fn(context: Context):
-    net = get_model()
     return FlowerClient(
         context,
-        net,
+        get_model,
         device,
         explainer_methods,
         explainer_methods_kwargs,

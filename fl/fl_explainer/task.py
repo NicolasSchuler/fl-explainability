@@ -154,7 +154,7 @@ def test_validation_prediction(net, valloader, device, batch_size=32):
     net.eval()
     with torch.no_grad():
         loader = valloader.map(transform_map)
-        dataloader = DataLoader(loader, batch_size=batch_size, shuffle=False, num_workers=4)
+        dataloader = DataLoader(loader, batch_size=batch_size, shuffle=False)
         preds = torch.empty(0, len(cifar10_classes), dtype=torch.float, device=device)
         labels = torch.empty(0, dtype=torch.long, device=device)
         for batch in dataloader:

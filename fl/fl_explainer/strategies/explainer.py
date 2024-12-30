@@ -9,7 +9,6 @@ from flwr.common import (
     Context,
     EvaluateIns,
     FitIns,
-    MetricsRecord,
     Parameters,
     log,
     ndarrays_to_parameters,
@@ -45,7 +44,6 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
     class ExplainerStrategy(adapted_strategy):
         def __init__(self, *pos_args, **kwargs):
             self.context: Context = kwargs.pop("context")
-            self.set_server_state()
             self.explainer_methods: List[ExplainerMethods] = kwargs.pop("explainer_methods", [])
             self.explainer_methods_kwargs: Dict[ExplainerMethods, Dict] = kwargs.pop("explainer_methods_kwargs", {})
             self.batch_size = int(self.context.run_config["batch-size"])
@@ -53,17 +51,10 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             self.store_explanations = bool(self.context.run_config["store-global-explanations"])
             self.explainer_metrics: List[ExplainerMetrics] = kwargs.pop("explainer_metrics", [])
             self.explainer_metrics_kwargs: Dict[ExplainerMethods, Dict] = kwargs.pop("explainer_metrics_kwargs", {})
-            self.model: Callable = kwargs.pop("model")
+            self.model_fn: Callable = kwargs.pop("model_fn")
             self.device: torch.device = kwargs.pop("device")
             self.number_partitions: Union[int, None] = None
             super().__init__(*pos_args, **kwargs)
-            cleanup()
-
-        def set_server_state(self):
-            log(DEBUG, self.context)
-            if "model-transfer-sizes" not in self.context.state.metrics_records:
-                model_transfer_sizes_metric = MetricsRecord({"sizes": []})
-                self.context.state.metrics_records["model-transfer-sizes"] = model_transfer_sizes_metric
 
         def evaluate(self, server_round, parameters):
             log(INFO, f"[ROUND {server_round}] Evaluate Global Model")
@@ -72,7 +63,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             # Don't evaluate first two rounds
             if server_round > 1:
                 # Load model
-                net = self.model()
+                net = self.model_fn()
                 set_weights(net, parameters_ndarrays)
                 net.to(self.device)
                 num_clients = int(self.context.state.configs_records["config"]["num-clients"])  # pyright: ignore[reportArgumentType]
@@ -178,7 +169,7 @@ def explainer_server_fn(context: Context):
     ExplainerStrategy = generate_explainer_strategy(FedAvg)
     strategy = ExplainerStrategy(
         context=context,
-        model=get_model,
+        model_fn=get_model,
         device=device,
         fraction_fit=fraction_fit,
         fraction_evaluate=fraction_evaluate,

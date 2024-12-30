@@ -1,4 +1,5 @@
 import logging
+import multiprocessing
 import os
 import random
 from datetime import datetime
@@ -25,6 +26,8 @@ cudnn.benchmark = True
 # Deactivate debug APIs
 torch.autograd.set_detect_anomaly(False)
 torch.autograd.profiler.profile(enabled=False)
+
+multiprocessing.set_start_method("spawn")
 
 # Logging to file
 log_prefix = datetime.now().strftime("%d-%m-%Y %H-%M-%S")
