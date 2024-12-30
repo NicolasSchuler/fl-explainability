@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Callable, Dict, List
 
 import numpy as np
+import ray
 import torch
 from flwr.client import Client
 from flwr.common import (
@@ -21,7 +22,7 @@ from flwr.common import (
 from flwr.common.logger import log
 from sklearn.metrics import accuracy_score
 
-from fl_explainer.common import ExplainerMethods, ExplainerMetrics
+from fl_explainer.common import ClientMethods, ExplainerMethods, ExplainerMetrics
 from fl_explainer.constants import RESULT_PATH
 from fl_explainer.metrics.metrics import Metric
 from fl_explainer.models import get_model
@@ -73,6 +74,7 @@ class FlowerClient(Client):
         self.explainer_methods_kwargs = explainer_methods_kwargs
         self.explainer_metrics = explainer_metrics
         self.explainer_metrics_kwargs = explainer_metrics_kwargs
+        print(context)
 
     def fit(self, ins: FitIns) -> FitRes:
         server_round = int(ins.config["server_round"])
@@ -215,3 +217,23 @@ def explainer_client_fn(context: Context):
         explainer_metrics,
         explainer_metrics_kwargs,
     ).to_client()
+
+
+@ray.remote
+def client_fn_wrapper(context: Context, method: ClientMethods, *args):
+    client = FlowerClient(
+        context,
+        get_model,
+        device,
+        explainer_methods,
+        explainer_methods_kwargs,
+        explainer_metrics,
+        explainer_metrics_kwargs,
+    ).to_client()
+    match method:
+        case ClientMethods.FIT:
+            return client.fit(*args)
+        case ClientMethods.EVALUATE:
+            return client.evaluate(*args)
+        case _:
+            raise NotImplementedError

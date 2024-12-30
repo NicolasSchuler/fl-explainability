@@ -1,0 +1,201 @@
+import importlib
+import os
+import tomllib
+from pathlib import Path
+
+import click
+
+from fl_explainer.simulation.ray_task import RayTaskSimulator
+
+
+@click.command()
+@click.option(
+    "-b", "--backend", required=True, type=click.Choice(["ray-task"]), help="Select which simulation backend to be used"
+)
+@click.option("-n", "--num-clients", type=int, help="Number of clients participating in the federation")
+@click.option("-r", "--fl-rounds", type=int, help="Number of federated learning rounds")
+@click.option(
+    "--num-gpus-total",
+    type=int,
+    help="Number of GPUs to be used for the *whole* simulation. If not specified all available are used",
+)
+@click.option(
+    "--num-cpus-total",
+    type=int,
+    help="Number of CPUs to be used for the *whole* simulation. If not specified all available are used",
+)
+@click.option(
+    "--num-workers",
+    type=int,
+    help="Number of total workers used during the *whole* simulation. If not explicitly given, it will be calculated from the settings in the pyproject.toml or if not possible default to 1",
+)
+@click.option("--num-cpus-worker", type=int, help="Number of CPUs each worker can utilize")
+@click.option("--num-gpus-worker", type=float, help="Number of GPUs each worker can utilize")
+@click.option(
+    "--overwrite-app-config",
+    type=str,
+    help="JSON formatted string that overwrites values in pyproject.toml [tool.flwr.app.config] section",
+)
+@click.option(
+    "--overwrite-federation-config",
+    type=str,
+    help="JSON formatted string that overwrites values in pyproject.toml [tool.flwr.federations.*] section",
+)
+@click.option("--ray-address", type=str, default="local")
+@click.option("--ray-dashboard", is_flag=True, type=bool, default=False)
+@click.option("--ray-dashboard-port", type=int, default=8265)
+@click.option("--ray-dashboard-host", type=str, default="127.0.0.1")
+@click.option("--run-id", type=int, default=1)
+@click.argument("client_fn", nargs=1, type=str)
+@click.argument("server_fn", nargs=1, type=str)
+@click.argument("federation", nargs=1, type=str, required=False)
+def simulation(**kwargs):
+    """This script runs a federated learning simulation"""
+    click.echo("Reading configuration")
+
+    pyproject_path = Path(os.path.dirname(__file__)) / "../pyproject.toml"
+    if not pyproject_path.exists():
+        click.echo(f"pyproject.toml not found: {pyproject_path}", err=True)
+        exit(-1)
+    pyproject = None
+    try:
+        with open(pyproject_path, "rb") as f:
+            pyproject = tomllib.load(f, parse_float=float)
+    except tomllib.TOMLDecodeError:
+        click.echo("Could not parse the toml file. Check if the toml file is valid!", err=True)
+        exit(-1)
+
+    click.echo(kwargs)
+    config = validate_config(kwargs, pyproject)
+
+    backend = kwargs.pop("backend")
+    match backend:
+        case "ray-task":
+            click.echo("Ray-Task Simulation Engine has been chosen")
+            sim = RayTaskSimulator(config)
+            sim.run_loop()
+    click.echo("Simulation Finished!")
+
+
+def validate_config(kwargs, pyproject):
+    config = {}
+
+    try:
+        mod_client_fn = importlib.import_module(kwargs["client_fn"])
+        mod_server_fn = importlib.import_module(kwargs["server_fn"])
+        config["client_fn"] = mod_client_fn.client_fn
+        config["server_fn"] = mod_server_fn.server_fn
+
+    except ModuleNotFoundError as e:
+        click.echo("client_fn or server_fn could not be loaded. Check your paths", err=True)
+        click.echo(e, err=True)
+        exit(-1)
+
+    if kwargs["overwrite_app_config"]:
+        try:
+            pyproject["tool"]["flwr"]["app"]["config"].update(kwargs.pop("overwrite_app_config"))
+        except Exception:
+            click.echo("Something went wrong while overwriting the app config!", err=True)
+            exit(-1)
+
+    if kwargs["fl_rounds"]:
+        config["fl_rounds"] = kwargs.pop("fl_rounds")
+    else:
+        try:
+            config["fl_rounds"] = pyproject["tool"]["flwr"]["app"]["config"]["num-server-rounds"]
+        except KeyError:
+            click.echo(
+                "Specify number of federated learning rounds either in [tool.flwr.app.config] or via '--fl-rounds'!",
+                err=True,
+            )
+            exit(-1)
+
+    if kwargs["federation"]:
+        config["federation"] = kwargs.pop("federation")
+    else:
+        try:
+            config["federation"] = pyproject["tool"]["flwr"]["federations"]["default"]
+        except KeyError:
+            click.echo(
+                "Specify the name of the federation either in [tool.flwr.federations] via 'default' or via the positional federation parameter of the cli!",
+                err=True,
+            )
+            exit(-1)
+    if kwargs["overwrite_federation_config"]:
+        try:
+            pyproject["tool"]["flwr"]["federations"][config["federation"]].update(
+                kwargs.pop("overwrite_federation_config")
+            )
+        except Exception:
+            click.echo("Something went wrong while overwriting the federation config", err=True)
+            exit(-1)
+
+    if kwargs["num_clients"]:
+        config["num_clients"] = kwargs.pop("num_clients")
+    else:
+        try:
+            config["num_clients"] = pyproject["tool"]["flwr"]["federations"][config["federation"]]["options"][
+                "num-supernodes"
+            ]
+        except KeyError:
+            click.echo(
+                "Specify number of clients participating in the federation either in [tool.flwr.federations.<federation>] or via '--num-clients'!",
+                err=True,
+            )
+            exit(-1)
+    if kwargs["num_cpus_worker"]:
+        config["num_cpus_worker"] = kwargs.pop("num_cpus_worker")
+    else:
+        try:
+            config["num_cpus_worker"] = pyproject["tool"]["flwr"]["federations"][config["federation"]]["options"][
+                "backend"
+            ]["client-resources"]["num-cpus"]
+        except Exception:
+            click.echo("Could not determine number of cpus core each worker gets, will default to 1")
+            config["num_cpus_worker"] = 1
+
+    if kwargs["num_gpus_worker"]:
+        config["num_gpus_worker"] = kwargs.pop("num_gpus_worker")
+    else:
+        try:
+            config["num_gpus_worker"] = pyproject["tool"]["flwr"]["federation"][config["federation"]]["options"][
+                "backend"
+            ]["client-resources"]["num-gpus"]
+        except Exception:
+            click.echo("Could not determine number of gpus each worker gets, will default to 0")
+            config["num_gpus_worker"] = 0
+
+    if kwargs["num_cpus_total"]:
+        config["num_cpus_total"] = kwargs.pop("num_cpus_total")
+    else:
+        from multiprocessing import cpu_count
+
+        cpus = cpu_count()
+        click.echo(f"Total number of cpus not provided assuming all core are used ({cpus})")
+        config["num_cpus_total"] = cpus
+    if kwargs["num_gpus_total"]:
+        config["num_gpus_total"] = kwargs.pop("num_gpus_total")
+    else:
+        click.echo("Total number of gpus not provided assuming none are used")
+        config["num_gpus_total"] = 0
+
+    if kwargs["num_workers"]:
+        config["num_workers"] = kwargs.pop("num_workers")
+    else:
+        num_workers_cpu = config["num_cpus_total"] // config["num_cpus_worker"]
+        if config["num_gpus_worker"] == 0 or config["num_gpus_total"] == 0:
+            num_workers_gpu = 0
+        else:
+            num_workers_gpu = config["num_gpus_total"] // config["num_gpus_worker"]
+
+        num_workers = max(1, min(num_workers_cpu, num_workers_gpu))
+        config["num_workers"] = int(num_workers)
+    click.echo(f"According to the configuration, will use {config["num_workers"]} number of workers")
+
+    config["kwargs"] = kwargs
+    config["pyproject"] = pyproject
+    return config
+
+
+if __name__ == "__main__":
+    simulation()

@@ -223,3 +223,19 @@ class ExplainerAttacks(StrEnum):
     CAPTUM_FGSM = "attack.captum.fgsm"
     CAPTUM_PGD = "attack.captum.pgd"
     CAPTUM_MIN_PARAM_PERTURBATION = "attack.captum.min_param_perturbation"
+
+
+@unique
+class ClientMethods(StrEnum):
+    GET_PARAMETERS = "get_parameters"
+    FIT = "fit"
+    EVALUATE = "evaluate"
+
+
+@unique
+class StrategyMethods(StrEnum):
+    INITIALIZE_PARAMETERS = "initialize_parameters"
+    CONFIGURE_FIT = "configure_fit"
+    AGGREGATE_FIT = "aggregate_fit"
+    CONFIGURE_EVALUATE = "configure_evaluate"
+    AGGREGATE_EVALUATE = "aggregate_evaluate"
