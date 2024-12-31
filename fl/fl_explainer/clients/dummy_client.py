@@ -1,9 +1,11 @@
+import copy
 from typing import List
 
 import numpy as np
 from flwr.client import NumPyClient
 from flwr.common import Context
 
+from fl_explainer.common import ClientMethods
 from fl_explainer.models import get_model
 
 
@@ -29,3 +31,19 @@ def get_parameters(net) -> List[np.ndarray]:
 @staticmethod
 def dummy_client_fn(context: Context):
     return DummyClient(get_model()).to_client()
+
+
+def client_fn_wrapper(context: Context, method: ClientMethods, fds, *args):
+    client = DummyClient(get_model()).to_client()
+    res = None
+
+    match method:
+        case ClientMethods.FIT:
+            res = copy.deepcopy(client.fit(*args))
+        case ClientMethods.EVALUATE:
+            res = client.evaluate(*args)
+        case _:
+            raise NotImplementedError
+
+    # client = None
+    return res

@@ -1,5 +1,4 @@
 import copy
-import gc
 import random
 from logging import INFO
 from typing import Optional
@@ -26,9 +25,10 @@ from flwr.server import ClientManager
 from flwr.server.client_proxy import ClientProxy
 from flwr.server.criterion import Criterion
 
-from fl_explainer.clients.explainer_client import client_fn_wrapper
 from fl_explainer.common import ClientMethods
 from fl_explainer.simulation.simulation import Simulation
+from fl_explainer.task import load_fds
+from fl_explainer.utils import cleanup
 
 
 class RayTaskSimulator(Simulation):
@@ -42,6 +42,7 @@ class RayTaskSimulator(Simulation):
         self._num_cpus_total = config["num_cpus_total"]
         self._num_gpus_total = config["num_gpus_total"]
         self._num_workers = config["num_workers"]
+        self._memory = config["kwargs"]["max_memory_worker"] * 1024 * 1024
         self._client_fn = config["client_fn"]
         self._server_fn = config["server_fn"]
         self._run_id = config["kwargs"]["run_id"]
@@ -84,11 +85,10 @@ class RayTaskSimulator(Simulation):
         server = self._server_fn(server_context)
         client_manager = RayClientManager(self._num_clients)
 
-        # FL loop
-        i = 0
         params = server.strategy.initial_parameters  # type: ignore
-
-        for i in range(self._fl_rounds):
+        fds = ray.put(load_fds(self._num_clients))
+        # FL loop
+        for i in range(1):
             log(INFO, f"[Round {i}]")
             configure_fit_res = server.strategy.configure_fit(i, params, client_manager)
             futures = []
@@ -98,9 +98,9 @@ class RayTaskSimulator(Simulation):
                 client_context = Context(self._run_id, id, client_node_config, client_states[id], client_configs[id])
 
                 futures.append(
-                    client_fn_wrapper.options(num_cpus=self._num_cpus_worker, num_gpus=self._num_gpus_worker).remote(
-                        client_context, ClientMethods.FIT, ins
-                    )
+                    self._client_fn.options(
+                        num_cpus=self._num_cpus_worker, num_gpus=self._num_gpus_worker, memory=self._memory
+                    ).remote(client_context, ClientMethods.FIT, fds, ins)
                 )
 
             remaining_refs = futures
@@ -108,9 +108,10 @@ class RayTaskSimulator(Simulation):
                 ready_refs, remaining_refs = ray.wait(remaining_refs, num_returns=1, timeout=None)
                 for r in ready_refs:
                     print(ray.get(r).status)
-                    ray.cancel(r, force=True)
-                    del r
-                    gc.collect()
+                    ray.cancel(r, force=True, recursive=True)
+            del futures
+            cleanup()
+
         import time
 
         time.sleep(30)

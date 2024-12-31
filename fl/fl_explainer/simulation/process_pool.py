@@ -1,0 +1,158 @@
+import copy
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from multiprocessing.managers import SharedMemoryManager
+from typing import Optional, Union
+
+import click
+from flwr.common import (
+    Context,
+    EvaluateRes,
+    FitRes,
+    Parameters,
+    RecordSet,
+)
+from flwr.common.typing import UserConfig
+from flwr.server import ClientManager
+from flwr.server.client_proxy import ClientProxy
+from flwr.server.strategy import Strategy
+from flwr_datasets import FederatedDataset
+
+from fl_explainer.common import ClientMethods
+from fl_explainer.simulation.ray_task import ClientProxyStub, RayClientManager
+from fl_explainer.simulation.simulation import Simulation
+from fl_explainer.task import load_fds
+from fl_explainer.utils import cleanup
+
+MAX_TASK_PER_CHILD = 1
+
+
+class ProcessPoolSimulator(Simulation):
+    def __init__(self, config: dict):
+        self._config = config
+        self._fl_rounds = config["fl_rounds"]
+        self._federation = config["federation"]
+        self._num_clients = config["num_clients"]
+        self._num_workers = config["num_workers"]
+        self._client_fn = config["client_fn"]
+        self._server_fn = config["server_fn"]
+        self._run_id = config["kwargs"]["run_id"]
+        self._server_node_id = 0
+
+    def run_loop(self):
+        click.echo(click.style("Starting Simulation Engine", bold=True, underline=True, fg="green"))
+        multiprocessing.set_start_method("spawn")
+        # Create server context
+        server_node_config = {}
+        server_state = RecordSet(parameters_records={}, metrics_records={}, configs_records={})
+        server_run_config = {**self._config["pyproject"]["tool"]["flwr"]["app"]["config"]}
+        server_run_config["num-server-rounds"] = self._fl_rounds
+
+        server_context = Context(
+            run_id=self._run_id,
+            node_id=self._server_node_id,
+            node_config=server_node_config,
+            state=server_state,
+            run_config=server_run_config,
+        )
+
+        # Create client state and config
+        client_states = {
+            i: RecordSet(parameters_records={}, metrics_records={}, configs_records={})
+            for i in range(self._num_clients)
+        }
+        client_configs = {i: copy.deepcopy(server_run_config) for i in range(self._num_clients)}
+
+        # Create server
+        fds = load_fds(self._num_clients)
+        server = self._server_fn(server_context, fds)
+        client_mng = RayClientManager(self._num_clients)
+
+        init_params = server.strategy.initial_parameters  # type: ignore
+        strategy: Strategy = server.strategy
+        global_params = init_params
+        # FL loop
+        for server_round in range(10):
+            fds = None
+            click.echo(click.style(f"Started Federated Learning Round: {server_round}", italic=True, fg="green"))
+            configure_fit_res = self._configure_fit(strategy, server_round, global_params, client_mng)
+            fit_res, fit_failures = self._fit_clients(configure_fit_res, client_states, client_configs, fds)
+            agg_params, agg_metrics = self._aggregate_fit(strategy, server_round, fit_res, fit_failures)
+            params, eval_res = self._evaluate(strategy, server_round, agg_params, global_params)
+            global_params = params
+            configure_eval_res = self._configure_evaluate_clients(strategy, server_round, params, client_mng)
+            eval_res, eval_failures = self._evaluate_clients(configure_eval_res, client_states, client_configs, fds)
+            agg_loss, agg_metrics = self._aggregate_evaluate(strategy, server_round, eval_res, eval_failures)
+            cleanup()
+            click.echo(click.style(f"Finished Federated Learning Round: {server_round}", italic=True, fg="green"))
+
+        self._finalize()
+
+    def _configure_fit(self, strategy: Strategy, server_round: int, init_params: Parameters, client_mng: ClientManager):
+        click.echo(click.style(" >Configure Fit", italic=True, fg="green"))
+        return strategy.configure_fit(server_round, init_params, client_mng)
+
+    def _fit_clients(self, configure_fit_res, client_states, client_configs, fds: FederatedDataset):
+        click.echo(click.style(" >Fit Clients", italic=True, fg="green"))
+        return self._call_clients(configure_fit_res, client_states, client_configs, fds, ClientMethods.FIT)
+
+    def _evaluate_clients(self, configure_eval_res, client_states, client_configs, fds: FederatedDataset):
+        click.echo(click.style(" >Evaluate Clients", italic=True, fg="green"))
+        return self._call_clients(configure_eval_res, client_states, client_configs, fds, ClientMethods.EVALUATE)
+
+    def _call_clients(self, configure_res, client_states, client_configs, fds: FederatedDataset, method: ClientMethods):
+        with SharedMemoryManager() as smm:
+            # max_tasks_per_child=1 for maximum memory efficiency -> but additional overhead
+            with ProcessPoolExecutor(max_workers=self._num_workers, max_tasks_per_child=MAX_TASK_PER_CHILD) as p:
+                tasks = {}
+                sh_lists = {}
+
+                for c, ins in configure_res:
+                    id = int(c.cid)
+                    # Need to add padding because of stripping https://github.com/python/cpython/issues/106939
+                    padded_parameters = [tensor + b"\x01" for tensor in ins.parameters.tensors]
+                    ins.parameters.tensor_type = "padded.numpy.ndarray"
+                    sh_list = smm.ShareableList(padded_parameters)
+                    sh_lists[id] = sh_list
+                    ins.parameters.tensors = sh_list
+                    client_node_config: UserConfig = {
+                        "partition-id": id,
+                        "num-partitions": int(self._num_clients),
+                    }
+                    client_context = Context(
+                        self._run_id, id, client_node_config, client_states[id], client_configs[id]
+                    )
+
+                    tasks[p.submit(self._client_fn, client_context, method, fds, ins)] = id
+
+                results: list[tuple[ClientProxy, Union[FitRes, EvaluateRes]]] = []
+                for task in as_completed(tasks.keys()):
+                    results.append((ClientProxyStub(tasks[task]), task.result()))
+                    # clear memory
+                    del sh_lists[tasks[task]]
+        # assume no failures happened
+        return results, []
+
+    def _aggregate_fit(self, strategy: Strategy, server_round, results, failures):
+        click.echo(click.style(" >Aggregate Fit", italic=True, fg="green"))
+        return strategy.aggregate_fit(server_round, results, failures)
+
+    def _aggregate_evaluate(self, strategy: Strategy, server_round, results, failures):
+        click.echo(click.style(" >Aggregate Evaluate", italic=True, fg="green"))
+        return strategy.aggregate_evaluate(server_round, results, failures)
+
+    def _evaluate(self, strategy: Strategy, server_round, params: Optional[Parameters], global_params: Parameters):
+        click.echo(click.style(" >Evaluate", italic=True, fg="green"))
+        if params is None:
+            params = global_params
+        return params, strategy.evaluate(server_round, params)
+
+    def _configure_evaluate_clients(
+        self, strategy: Strategy, server_round, params: Parameters, client_mng: ClientManager
+    ):
+        click.echo(click.style(" >Configure Evaluate", italic=True, fg="green"))
+        return strategy.configure_evaluate(server_round, params, client_mng)
+
+    def _finalize(self):
+        click.echo(click.style("Shutdown Simulation Engine", bold=True, underline=True))
+        exit(0)

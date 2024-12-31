@@ -2,11 +2,11 @@ from collections import OrderedDict
 
 import matplotlib.pyplot as plt
 import torch
+from flwr.common import Parameters
 from flwr_datasets import FederatedDataset
-from flwr_datasets.partitioner import DirichletPartitioner
+from flwr_datasets.utils import IidPartitioner
 from flwr_datasets.visualization import plot_label_distributions
 from torch.optim import lr_scheduler
-from torch.profiler import ProfilerActivity
 from torch.utils.data import DataLoader
 from torchvision.transforms import Compose, Normalize, ToTensor
 
@@ -17,7 +17,7 @@ from fl_explainer.constants import (
     TEST_SIZE,
 )
 
-activities = [ProfilerActivity.CPU, ProfilerActivity.CUDA, ProfilerActivity.XPU]
+# activities = [ProfilerActivity.CPU, ProfilerActivity.CUDA, ProfilerActivity.XPU]
 cifar10_classes = {
     0: "airplane",
     1: "automobile",
@@ -46,26 +46,34 @@ def transform_map(data):
     return data
 
 
-def load_data(partition_id: int, num_partitions: int, batch_size: int):
-    """Load partition CIFAR10 data."""
-    partitioner = DirichletPartitioner(num_partitions=num_partitions, alpha=0.1, partition_by="label")
-    # partitioner = IidPartitioner(num_partitions=num_partitions)
+def load_fds(num_partitions: int):
+    """Load fds for CIFAR10 data."""
+    partitioner = IidPartitioner(
+        num_partitions
+    )  # DirichletPartitioner(num_partitions=num_partitions, alpha=0.1, partition_by="label")
     fds = FederatedDataset(dataset="uoft-cs/cifar10", partitioners={"train": partitioner})
-    figure, _axis, df = plot_label_distributions(
-        fds.partitioners["train"],
-        label_name="label",
-        plot_type="bar",
-        partition_id_axis="x",
-        legend=True,
-        size_unit="absolute",
-        verbose_labels=True,
-        title="Per Partition Labels Distribution",
-    )
-    df.to_csv(RESULT_PATH / "distribution.csv")
-    figure.savefig(RESULT_PATH / "train-distribution.png")
-    plt.close(figure)
+    return fds
+
+
+def load_data(partition_id: int, batch_size: int, fds):
+    dist_path = RESULT_PATH / "distribution.csv"
+    figure_path = RESULT_PATH / "train-distribution.png"
+
+    if not dist_path.exists() or not figure_path.exists():
+        figure, _axis, df = plot_label_distributions(
+            fds.partitioners["train"],
+            label_name="label",
+            plot_type="bar",
+            partition_id_axis="x",
+            legend=True,
+            size_unit="absolute",
+            verbose_labels=True,
+            title="Per Partition Labels Distribution",
+        )
+        df.to_csv(dist_path)
+        figure.savefig(figure_path)
+        plt.close(figure)
     partition = fds.load_partition(partition_id)
-    # Divide data on each node: 80% train, 20% test
     partition_train_test = partition.train_test_split(test_size=TEST_SIZE, seed=SEED)
 
     partition_train_test = partition_train_test.with_transform(apply_transforms)
@@ -77,14 +85,12 @@ def load_data(partition_id: int, num_partitions: int, batch_size: int):
     testloader = DataLoader(
         partition_train_test["test"],  # pyright: ignore[reportArgumentType]
         batch_size=batch_size,
+        shuffle=False,
     )
     return trainloader, testloader
 
 
-def load_validation_data(num_partitions: int):
-    # partitioner = IidPartitioner(num_partitions=num_partitions)
-    partitioner = DirichletPartitioner(num_partitions=num_partitions, alpha=0.1, partition_by="label")
-    fds = FederatedDataset(dataset="uoft-cs/cifar10", partitioners={"train": partitioner})
+def load_validation_data(fds: FederatedDataset):
     return fds.load_split("test").to_iterable_dataset()
 
 
@@ -97,8 +103,6 @@ def train(net, trainloader, epochs: int, device):
     scaler = torch.GradScaler(enabled=True)
     net.train()
     running_loss = 0.0
-    # with profile(activities=activities, record_shapes=True) as prof:
-    #    with record_function("model_training"):
     skip_lr_sched = False
     for _ in range(epochs):
         for batch in trainloader:
@@ -115,10 +119,8 @@ def train(net, trainloader, epochs: int, device):
             running_loss += loss.item()
         if not skip_lr_sched:
             exp_lr_scheduler.step()
-
     avg_trainloss = running_loss / len(trainloader)
-    # print(prof.key_averages().table(sort_by="self_cpu_memory_usage", row_limit=10))
-    # prof.export_chrome_trace(f"trace-{datetime.datetime.now()}.json")
+    del scaler, optimizer, exp_lr_scheduler, criterion
     return avg_trainloss
 
 
@@ -137,6 +139,7 @@ def test(net, testloader, device):
             correct += (torch.max(outputs.data, 1)[1] == labels).sum().item()
     accuracy = correct / len(testloader.dataset)
     loss = loss / len(testloader)
+    del criterion
     return loss, accuracy
 
 
@@ -148,6 +151,17 @@ def set_weights(net, parameters):
     params_dict = zip(net.state_dict().keys(), parameters)
     state_dict = OrderedDict({k: torch.from_numpy(v) for k, v in params_dict})
     net.load_state_dict(state_dict, strict=True)
+
+
+def check_shared_memory(ins):
+    return ins.parameters.tensor_type == "padded.numpy.ndarray"
+
+
+def remove_padding_shm(ins) -> Parameters:
+    for p in ins.parameters.tensors:
+        p = p[:-1]
+    ins.parameters.tensor_type = "numpy.ndarray"
+    return ins.parameters
 
 
 def test_validation_prediction(net, valloader, device, batch_size=32):

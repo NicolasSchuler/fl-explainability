@@ -32,6 +32,7 @@ from fl_explainer.settings import (
 )
 from fl_explainer.task import (
     get_weights,
+    load_fds,
     load_validation_data,
     set_weights,
     test_validation_prediction,
@@ -54,6 +55,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             self.model_fn: Callable = kwargs.pop("model_fn")
             self.device: torch.device = kwargs.pop("device")
             self.number_partitions: Union[int, None] = None
+            self.fds = kwargs.pop("fds")
             super().__init__(*pos_args, **kwargs)
 
         def evaluate(self, server_round, parameters):
@@ -68,7 +70,9 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                 net.to(self.device)
                 num_clients = int(self.context.state.configs_records["config"]["num-clients"])  # pyright: ignore[reportArgumentType]
                 # Start evaluation on validation set
-                valloader = load_validation_data(num_clients)
+                if self.fds is None:
+                    self.fds = load_fds(num_clients)
+                valloader = load_validation_data(self.fds)
                 val_labels, val_predictions = test_validation_prediction(net, valloader, self.device, self.batch_size)
                 self._save_validation_results(val_labels, val_predictions, server_round)
 
@@ -155,7 +159,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
 
 
 @staticmethod
-def explainer_server_fn(context: Context):
+def explainer_server_fn(context: Context, fds=None):
     # Read from config
     num_rounds = int(context.run_config["num-server-rounds"])
     fraction_fit = float(context.run_config["fraction-fit"])
@@ -179,6 +183,7 @@ def explainer_server_fn(context: Context):
         explainer_methods_kwargs=explainer_methods_kwargs,
         explainer_metrics=explainer_metrics,
         explainer_metrics_kwargs=explainer_metrics_kwargs,
+        fds=fds,
     )  # type: ignore
     config = ServerConfig(num_rounds=num_rounds, round_timeout=None)
 

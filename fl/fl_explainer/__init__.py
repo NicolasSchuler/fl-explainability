@@ -3,6 +3,7 @@ import multiprocessing
 import os
 import random
 from datetime import datetime
+from multiprocessing import cpu_count
 from pathlib import Path
 
 import flwr
@@ -27,7 +28,8 @@ cudnn.benchmark = True
 torch.autograd.set_detect_anomaly(False)
 torch.autograd.profiler.profile(enabled=False)
 
-multiprocessing.set_start_method("spawn")
+# Set number of MP Threads
+os.environ["OMP_NUM_THREADS"] = str(cpu_count())
 
 # Logging to file
 log_prefix = datetime.now().strftime("%d-%m-%Y %H-%M-%S")
