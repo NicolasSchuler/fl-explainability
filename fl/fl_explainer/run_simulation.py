@@ -1,6 +1,7 @@
 import importlib
 import os
 import tomllib
+import uuid
 from pathlib import Path
 
 import click
@@ -48,11 +49,11 @@ from fl_explainer.simulation.ray_task import RayTaskSimulator
     type=str,
     help="JSON formatted string that overwrites values in pyproject.toml [tool.flwr.federations.*] section",
 )
-@click.option("--ray-address", type=str, default="local")
-@click.option("--ray-dashboard", is_flag=True, type=bool, default=False)
-@click.option("--ray-dashboard-port", type=int, default=8265)
-@click.option("--ray-dashboard-host", type=str, default="127.0.0.1")
-@click.option("--run-id", type=int, default=1)
+@click.option("--ray-address", type=str, default="local", help="Address for ray cluster")
+@click.option("--ray-dashboard", is_flag=True, type=bool, default=False, help="Activate Ray Dashboard")
+@click.option("--ray-dashboard-port", type=int, default=8265, help="Ray Dashboard port")
+@click.option("--ray-dashboard-host", type=str, default="127.0.0.1", help="Ray Dashboard host")
+@click.option("--run-id", type=str, help="ID for the current run. Defaults to generated UUID4")
 @click.argument("client_fn", nargs=1, type=str)
 @click.argument("server_fn", nargs=1, type=str)
 @click.argument("federation", nargs=1, type=str, required=False)
@@ -229,6 +230,8 @@ def validate_config(kwargs, pyproject):
         num_workers = max(1, min(num_workers_cpu, num_workers_gpu))
         config["num_workers"] = int(num_workers)
     click.echo(f"According to the configuration, will use {config["num_workers"]} number of workers")
+    if not kwargs["run_id"]:
+        config["run_id"] = uuid.uuid4()
 
     config["kwargs"] = kwargs
     config["pyproject"] = pyproject

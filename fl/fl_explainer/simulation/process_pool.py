@@ -36,7 +36,7 @@ class ProcessPoolSimulator(Simulation):
         self._num_workers = config["num_workers"]
         self._client_fn = config["client_fn"]
         self._server_fn = config["server_fn"]
-        self._run_id = config["kwargs"]["run_id"]
+        self._run_id = config["run_id"]
         self._server_node_id = 0
 
     def run_loop(self):
