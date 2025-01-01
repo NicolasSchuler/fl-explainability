@@ -2,12 +2,14 @@ import importlib
 import os
 import tomllib
 import uuid
+from multiprocessing import cpu_count
 from pathlib import Path
 
 import click
 from click.core import ParameterSource
 
 from fl_explainer.simulation.process_pool import ProcessPoolSimulator
+from fl_explainer.simulation.process_pool_shm import ProcessPoolSimulatorSharedMemory
 from fl_explainer.simulation.ray_task import RayTaskSimulator
 
 
@@ -16,7 +18,7 @@ from fl_explainer.simulation.ray_task import RayTaskSimulator
     "-b",
     "--backend",
     required=True,
-    type=click.Choice(["ray-task", "process-pool"]),
+    type=click.Choice(["ray-task", "process-pool", "process-pool-shm"]),
     help="Select which simulation backend to be used",
 )
 @click.option("-n", "--num-clients", type=int, help="Number of clients participating in the federation")
@@ -76,25 +78,27 @@ def simulation(**kwargs):
     config = validate_config(kwargs, pyproject)
 
     backend = kwargs.pop("backend")
-    match backend:
-        case "ray-task":
-            click.echo("Ray-Task Simulation Engine has been chosen")
-            sim = RayTaskSimulator(config)
-            sim.run_loop()
-        case "process-pool":
+    if backend == "ray-task":
+        click.echo("Ray-Task Simulation Engine has been chosen")
+        sim = RayTaskSimulator(config)
+        sim.run_loop()
+    elif backend == "process-pool" or backend == "process-pool-shm":
+        if click.get_current_context().get_parameter_source("ray_address") == ParameterSource.COMMANDLINE:
+            click.echo("--ray-address is not supported in ProcessPool Engine -> ignoring", err=True)
+        if click.get_current_context().get_parameter_source("ray_dashboard") == ParameterSource.COMMANDLINE:
+            click.echo("--ray-dashboard is not supported in ProcessPool Engine -> ignoring", err=True)
+        if click.get_current_context().get_parameter_source("ray_dashboard_port") == ParameterSource.COMMANDLINE:
+            click.echo("--ray-dashboard-port is not supported in ProcessPool Engine -> ignoring", err=True)
+        if click.get_current_context().get_parameter_source("ray_dashboard_host") == ParameterSource.COMMANDLINE:
+            click.echo("--ray-dashboard-host is not supported in ProcessPool Engine -> ignoring", err=True)
+
+        if backend == "process-pool":
             click.echo("ProcessPool Simulation Engine has been chosen")
-
-            if click.get_current_context().get_parameter_source("ray_address") == ParameterSource.COMMANDLINE:
-                click.echo("--ray-address is not supported in ProcessPool Engine -> ignoring", err=True)
-            if click.get_current_context().get_parameter_source("ray_dashboard") == ParameterSource.COMMANDLINE:
-                click.echo("--ray-dashboard is not supported in ProcessPool Engine -> ignoring", err=True)
-            if click.get_current_context().get_parameter_source("ray_dashboard_port") == ParameterSource.COMMANDLINE:
-                click.echo("--ray-dashboard-port is not supported in ProcessPool Engine -> ignoring", err=True)
-            if click.get_current_context().get_parameter_source("ray_dashboard_host") == ParameterSource.COMMANDLINE:
-                click.echo("--ray-dashboard-host is not supported in ProcessPool Engine -> ignoring", err=True)
-
             sim = ProcessPoolSimulator(config)
-            sim.run_loop()
+        else:
+            click.echo("ProcessPool Simulation Engine with SharedMemory has been chosen")
+            sim = ProcessPoolSimulatorSharedMemory(config)
+        sim.run_loop()
     click.echo("Simulation Finished!")
 
 
@@ -175,14 +179,14 @@ def validate_config(kwargs, pyproject):
                 "backend"
             ]["client-resources"]["num-cpus"]
         except Exception:
-            if kwargs["backend"] != "process-pool":
+            if kwargs["backend"] not in ["process-pool", "process-pool-shm"]:
                 click.echo("Could not determine number of cpus core each worker gets, will default to 1", err=True)
                 config["num_cpus_worker"] = 1
 
     if kwargs["num_gpus_worker"]:
         config["num_gpus_worker"] = kwargs.pop("num_gpus_worker")
 
-        if kwargs["backend"] == "process-pool":
+        if kwargs["backend"] in ["process-pool", "process-pool-shm"]:
             click.echo("--num-gpus-worker option not supported when using ProcessPool Engine -> ignoring", err=True)
     else:
         try:
@@ -190,31 +194,28 @@ def validate_config(kwargs, pyproject):
                 "backend"
             ]["client-resources"]["num-gpus"]
         except Exception:
-            if kwargs["backend"] != "process-pool":
+            if kwargs["backend"] not in ["process-pool", "process-pool-shm"]:
                 click.echo("Could not determine number of gpus each worker gets, will default to 0", err=True)
                 config["num_gpus_worker"] = 0
 
     if kwargs["num_cpus_total"]:
         config["num_cpus_total"] = kwargs.pop("num_cpus_total")
 
-        if kwargs["backend"] == "process-pool":
+        if kwargs["backend"] in ["process-pool", "process-pool-shm"]:
             click.echo("--num-cpus-total option not supported when using ProcessPool Engine -> ignoring", err=True)
     else:
-        from multiprocessing import cpu_count
-
-        if kwargs["backend"] != "process-pool":
-            click.echo(f"Total number of cpus not provided assuming all core are used ({cpus})")
-
         cpus = cpu_count()
         config["num_cpus_total"] = cpus
+        if kwargs["backend"] not in ["process-pool", "process-pool-shm"]:
+            click.echo(f"Total number of cpus not provided assuming all core are used ({cpus})")
 
     if kwargs["num_gpus_total"]:
         config["num_gpus_total"] = kwargs.pop("num_gpus_total")
 
-        if kwargs["backend"] == "process-pool":
+        if kwargs["backend"] in ["process-pool", "process-pool-shm"]:
             click.echo("--num-gpus-total option not supported when using ProcessPool Engine -> ignoring", err=True)
     else:
-        if kwargs["backend"] != "process-pool":
+        if kwargs["backend"] not in ["process-pool", "process-pool-shm"]:
             click.echo("Total number of gpus not provided assuming none are used")
             config["num_gpus_total"] = 0
 

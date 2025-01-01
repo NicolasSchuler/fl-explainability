@@ -73,18 +73,20 @@ class ProcessPoolSimulator(Simulation):
         strategy: Strategy = server.strategy
         global_params = init_params
         # FL loop
-        for server_round in range(self._fl_rounds):
+        for server_round in range(1, self._fl_rounds + 1):
             click.echo(click.style(f"Started Federated Learning Round: {server_round}", italic=True, fg="green"))
             configure_fit_res = self._configure_fit(strategy, server_round, global_params, client_mng)
             fit_res, fit_failures = self._fit_clients(configure_fit_res, client_states, client_configs, fds)
             agg_params, _agg_metrics = self._aggregate_fit(strategy, server_round, fit_res, fit_failures)
             params, eval_res = self._evaluate(strategy, server_round, agg_params, global_params)
             global_params = params
-            configure_eval_res = self._configure_evaluate_clients(strategy, server_round, params, client_mng)
+            configure_eval_res = self._configure_evaluate_clients(
+                strategy, server_round, copy.deepcopy(global_params), client_mng
+            )
             eval_res, eval_failures = self._evaluate_clients(configure_eval_res, client_states, client_configs, fds)
             _agg_loss, _agg_metrics = self._aggregate_evaluate(strategy, server_round, eval_res, eval_failures)
             click.echo(click.style(f"Finished Federated Learning Round: {server_round}", italic=True, fg="green"))
-
+            cleanup()
         self._finalize()
 
     def _configure_fit(self, strategy: Strategy, server_round: int, init_params: Parameters, client_mng: ClientManager):
@@ -135,9 +137,9 @@ class ProcessPoolSimulator(Simulation):
                     results: list[tuple[ClientProxy, Union[FitRes, EvaluateRes]]] = []
                     for task in as_completed(tasks.keys()):
                         results.append((ClientProxyStub(tasks[task]), task.result()))
-                        bar.update(1)
                         # clear memory
                         del sh_lists[tasks[task]]
+                        bar.update(1)
         cleanup()
         # assume no failures happened
         return results, []
