@@ -1,5 +1,6 @@
 import copy
 import multiprocessing
+import shutil
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from multiprocessing.managers import SharedMemoryManager
 from typing import Optional, Union
@@ -19,12 +20,12 @@ from flwr.server.strategy import Strategy
 from flwr_datasets import FederatedDataset
 
 from fl_explainer.common import ClientMethods
-from fl_explainer.simulation.ray_task import ClientProxyStub, RayClientManager
 from fl_explainer.simulation.simulation import Simulation
+from fl_explainer.simulation.stubs import ClientManagerStub, ClientProxyStub
 from fl_explainer.task import load_fds
 from fl_explainer.utils import cleanup
 
-MAX_TASK_PER_CHILD = 1
+MAX_TASK_PER_CHILD = 5
 
 
 class ProcessPoolSimulator(Simulation):
@@ -66,24 +67,22 @@ class ProcessPoolSimulator(Simulation):
         # Create server
         fds = load_fds(self._num_clients)
         server = self._server_fn(server_context, fds)
-        client_mng = RayClientManager(self._num_clients)
+        client_mng = ClientManagerStub(self._num_clients)
 
         init_params = server.strategy.initial_parameters  # type: ignore
         strategy: Strategy = server.strategy
         global_params = init_params
         # FL loop
-        for server_round in range(10):
-            fds = None
+        for server_round in range(self._fl_rounds):
             click.echo(click.style(f"Started Federated Learning Round: {server_round}", italic=True, fg="green"))
             configure_fit_res = self._configure_fit(strategy, server_round, global_params, client_mng)
             fit_res, fit_failures = self._fit_clients(configure_fit_res, client_states, client_configs, fds)
-            agg_params, agg_metrics = self._aggregate_fit(strategy, server_round, fit_res, fit_failures)
+            agg_params, _agg_metrics = self._aggregate_fit(strategy, server_round, fit_res, fit_failures)
             params, eval_res = self._evaluate(strategy, server_round, agg_params, global_params)
             global_params = params
             configure_eval_res = self._configure_evaluate_clients(strategy, server_round, params, client_mng)
             eval_res, eval_failures = self._evaluate_clients(configure_eval_res, client_states, client_configs, fds)
-            agg_loss, agg_metrics = self._aggregate_evaluate(strategy, server_round, eval_res, eval_failures)
-            cleanup()
+            _agg_loss, _agg_metrics = self._aggregate_evaluate(strategy, server_round, eval_res, eval_failures)
             click.echo(click.style(f"Finished Federated Learning Round: {server_round}", italic=True, fg="green"))
 
         self._finalize()
@@ -101,35 +100,45 @@ class ProcessPoolSimulator(Simulation):
         return self._call_clients(configure_eval_res, client_states, client_configs, fds, ClientMethods.EVALUATE)
 
     def _call_clients(self, configure_res, client_states, client_configs, fds: FederatedDataset, method: ClientMethods):
-        with SharedMemoryManager() as smm:
-            # max_tasks_per_child=1 for maximum memory efficiency -> but additional overhead
-            with ProcessPoolExecutor(max_workers=self._num_workers, max_tasks_per_child=MAX_TASK_PER_CHILD) as p:
-                tasks = {}
-                sh_lists = {}
+        label = f"Calling {method} on Clients"
+        with click.progressbar(
+            length=self._num_clients,
+            show_pos=True,
+            width=shutil.get_terminal_size()[0] - len(label) - 12,
+            label=label,
+        ) as bar:
+            with SharedMemoryManager() as smm:
+                # max_tasks_per_child=1 for maximum memory efficiency -> but additional overhead
+                with ProcessPoolExecutor(max_workers=self._num_workers, max_tasks_per_child=MAX_TASK_PER_CHILD) as p:
+                    tasks = {}
+                    sh_lists = {}
 
-                for c, ins in configure_res:
-                    id = int(c.cid)
-                    # Need to add padding because of stripping https://github.com/python/cpython/issues/106939
-                    padded_parameters = [tensor + b"\x01" for tensor in ins.parameters.tensors]
-                    ins.parameters.tensor_type = "padded.numpy.ndarray"
-                    sh_list = smm.ShareableList(padded_parameters)
-                    sh_lists[id] = sh_list
-                    ins.parameters.tensors = sh_list
-                    client_node_config: UserConfig = {
-                        "partition-id": id,
-                        "num-partitions": int(self._num_clients),
-                    }
-                    client_context = Context(
-                        self._run_id, id, client_node_config, client_states[id], client_configs[id]
-                    )
+                    for c, ins in configure_res:
+                        id = int(c.cid)
+                        # Need to add padding because of stripping https://github.com/python/cpython/issues/106939
+                        params = [tensor + b"\x01" for tensor in ins.parameters.tensors]
+                        ins.parameters.tensor_type = "padded.numpy.ndarray"
+                        sh_list = smm.ShareableList(params)
+                        sh_lists[id] = sh_list
+                        ins.parameters.tensors = sh_list
+                        client_node_config: UserConfig = {
+                            "partition-id": id,
+                            "num-partitions": int(self._num_clients),
+                        }
+                        # TODO: Make context compatible with state
+                        client_context = Context(
+                            self._run_id, id, client_node_config, client_states[id], client_configs[id]
+                        )
 
-                    tasks[p.submit(self._client_fn, client_context, method, fds, ins)] = id
+                        tasks[p.submit(self._client_fn, client_context, method, fds, ins)] = id
 
-                results: list[tuple[ClientProxy, Union[FitRes, EvaluateRes]]] = []
-                for task in as_completed(tasks.keys()):
-                    results.append((ClientProxyStub(tasks[task]), task.result()))
-                    # clear memory
-                    del sh_lists[tasks[task]]
+                    results: list[tuple[ClientProxy, Union[FitRes, EvaluateRes]]] = []
+                    for task in as_completed(tasks.keys()):
+                        results.append((ClientProxyStub(tasks[task]), task.result()))
+                        bar.update(1)
+                        # clear memory
+                        del sh_lists[tasks[task]]
+        cleanup()
         # assume no failures happened
         return results, []
 

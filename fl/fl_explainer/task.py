@@ -56,6 +56,10 @@ def load_fds(num_partitions: int):
 
 
 def load_data(partition_id: int, batch_size: int, fds):
+    # d = datasets.load_dataset("uoft-cs/cifar10", split="train").with_transform(apply_transforms)
+    # d.set_format(type="torch")
+    # loader = DataLoader(d, batch_size=batch_size)
+    # return loader, loader
     dist_path = RESULT_PATH / "distribution.csv"
     figure_path = RESULT_PATH / "train-distribution.png"
 
@@ -106,11 +110,9 @@ def train(net, trainloader, epochs: int, device):
     skip_lr_sched = False
     for _ in range(epochs):
         for batch in trainloader:
-            images = batch["img"]
-            labels = batch["label"]
             optimizer.zero_grad(set_to_none=True)
             with torch.autocast(device_type=str(device), enabled=True):
-                loss = criterion(net(images.to(device)), labels.to(device))
+                loss = criterion(net(batch["img"].to(device)), batch["label"].to(device))
             scaler.scale(loss).backward()
             scaler.step(optimizer)
             scale = scaler.get_scale()
@@ -119,7 +121,7 @@ def train(net, trainloader, epochs: int, device):
             running_loss += loss.item()
         if not skip_lr_sched:
             exp_lr_scheduler.step()
-    avg_trainloss = running_loss / len(trainloader)
+    avg_trainloss = float(running_loss / len(trainloader))
     del scaler, optimizer, exp_lr_scheduler, criterion
     return avg_trainloss
 

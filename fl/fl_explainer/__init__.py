@@ -2,6 +2,7 @@ import logging
 import multiprocessing
 import os
 import random
+import warnings
 from datetime import datetime
 from multiprocessing import cpu_count
 from pathlib import Path
@@ -44,3 +45,6 @@ flwr.common.configure(identifier="FL-Experiment", filename=str(log_path / f"{log
 logger = logging.getLogger("flwr")
 logger.setLevel(logging.INFO)
 os.environ["RAY_DEDUP_LOGS"] = "1"
+
+# ignore depreaction warning from shap `np.inexact` or `np.floating`
+warnings.filterwarnings("ignore", category=DeprecationWarning)

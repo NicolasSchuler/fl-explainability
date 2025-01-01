@@ -239,4 +239,15 @@ def validate_config(kwargs, pyproject):
 
 
 if __name__ == "__main__":
+    import multiprocessing
+    import signal
+
+    def signal_handler(sig, frame):
+        click.echo(click.style("Killing Application", bold=True, fg="red"))
+        active = multiprocessing.active_children()
+        for a in active:
+            a.kill()
+        exit(0)
+
+    signal.signal(signal.SIGINT, signal_handler)
     simulation()
