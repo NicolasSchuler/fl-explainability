@@ -14,6 +14,7 @@ from flwr.common import (
     FitRes,
     GetParametersIns,
     GetParametersRes,
+    Parameters,
     Status,
     ndarrays_to_parameters,
     parameters_to_ndarrays,
@@ -34,7 +35,6 @@ from fl_explainer.settings import (
     explainer_metrics_kwargs,
 )
 from fl_explainer.task import (
-    check_shared_memory,
     get_weights,
     load_data,
     load_fds,
@@ -62,15 +62,16 @@ class FlowerClient(Client):
         fds: Optional[FederatedDataset] = None,
     ):
         self.device = device
-        self.client_state = context.state
+        self.context = context
+        self.client_state = self.context.state
         self.net = model_fn()
-        self.partition_id = int(context.node_config["partition-id"])
-        self.num_partitions = int(context.node_config["num-partitions"])
+        self.partition_id = int(self.context.node_config["partition-id"])
+        self.num_partitions = int(self.context.node_config["num-partitions"])
 
-        self.local_epochs = int(context.run_config["local-epochs"])
-        self.batch_size = int(context.run_config["batch-size"])
-        self.store_model = bool(context.run_config["save-client-model"])
-        self.store_explanations = bool(context.run_config["store-client-explanations"])
+        self.local_epochs = int(self.context.run_config["local-epochs"])
+        self.batch_size = int(self.context.run_config["batch-size"])
+        self.store_model = bool(self.context.run_config["save-client-model"])
+        self.store_explanations = bool(self.context.run_config["store-client-explanations"])
 
         if fds is None:
             self.fds = load_fds(self.num_partitions)
@@ -87,9 +88,8 @@ class FlowerClient(Client):
         server_round = int(ins.config["server_round"])
         log(INFO, f"[Client {self.partition_id}] fit, config: {ins.config}")
         model_path = Path(RESULT_PATH / f"local.client.{self.partition_id}.round.{server_round}.model.pth")
-        parameters_original = self._get_original_params(ins)
-        ndarrays_original = parameters_to_ndarrays(parameters_original)
-        set_weights(self.net, ndarrays_original)
+        params = self._get_params(ins)
+        set_weights(self.net, params)
         train_loss = train(self.net, self.trainloader, self.local_epochs, self.device)
         ndarrays_updated = get_weights(self.net)
         parameters_updated = ndarrays_to_parameters(ndarrays_updated)
@@ -137,10 +137,9 @@ class FlowerClient(Client):
     def evaluate(self, ins: EvaluateIns) -> EvaluateRes:
         log(INFO, f"[Client {self.partition_id}] evaluate, config: {ins.config}")
         # Deserialize parameters to NumPy ndarray's
-        parameters_original = self._get_original_params(ins)
-        ndarrays_original = parameters_to_ndarrays(parameters_original)
+        params = self._get_params(ins)
 
-        set_weights(self.net, ndarrays_original)
+        set_weights(self.net, params)
         loss, accuracy = test(self.net, self.valloader, self.device)
         log(
             INFO,
@@ -191,11 +190,30 @@ class FlowerClient(Client):
         )
         del metric_instance
 
-    def _get_original_params(self, ins: EvaluateIns | FitIns):
-        if check_shared_memory(ins):
-            return remove_padding_shm(ins)
-        else:
-            return ins.parameters
+    def _get_params(self, ins: EvaluateIns | FitIns):
+        match ins.parameters.tensor_type:
+            case "padded.numpy.ndarray":
+                return parameters_to_ndarrays(remove_padding_shm(ins))
+            case "pyarrow":
+                ins.parameters.tensors = ins.parameters.tensors.to_numpy(zero_copy_only=False)
+                ins.parameters.tensor_type = "numpy.ndarray"
+                return parameters_to_ndarrays(ins.parameters)
+            case "shared_memory.numpy.ndarray":
+                from multiprocessing import shared_memory
+
+                _shm = shared_memory.SharedMemory(name=self.context.node_config["shm-params-name"], create=False)
+                params_bytes = np.ndarray(
+                    self.context.node_config["shm-params-shape"],
+                    dtype=self.context.node_config["shm-params-dtype"],
+                    buffer=_shm.buf,
+                ).tolist()
+
+                _shm.close()
+                ins.parameters = Parameters(tensors=params_bytes, tensor_type="padded.numpy.ndarray")
+                return parameters_to_ndarrays(remove_padding_shm(ins))
+            case "numpy.ndarray":
+                ndarrays_original = parameters_to_ndarrays(ins.parameters)
+                return ndarrays_original
 
     def get_parameters(self, ins: GetParametersIns) -> GetParametersRes:
         log(INFO, f"[Client {self.partition_id}] get_parameters")
