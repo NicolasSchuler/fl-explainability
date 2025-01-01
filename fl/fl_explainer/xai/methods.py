@@ -85,7 +85,7 @@ def _reconcile_test_images(loader, x_batch=None, y_batch=None, device="cpu"):
 def _reconcile_background_images(loader, background_images=None, background_labels=None, device="cpu"):
     if loader is None:
         assert all(v is not None for v in [background_images, background_labels])
-        return background_imagesnd_labels.to(device)
+        return (background_images.to(device), background_labels.to(device))
     else:
         return _generate_background_images(loader, device)
 
