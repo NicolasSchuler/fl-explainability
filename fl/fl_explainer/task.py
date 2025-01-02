@@ -17,7 +17,6 @@ from fl_explainer.constants import (
     TEST_SIZE,
 )
 
-# activities = [ProfilerActivity.CPU, ProfilerActivity.CUDA, ProfilerActivity.XPU]
 cifar10_classes = {
     0: "airplane",
     1: "automobile",
@@ -56,10 +55,6 @@ def load_fds(num_partitions: int):
 
 
 def load_data(partition_id: int, batch_size: int, fds):
-    # d = datasets.load_dataset("uoft-cs/cifar10", split="train").with_transform(apply_transforms)
-    # d.set_format(type="torch")
-    # loader = DataLoader(d, batch_size=batch_size)
-    # return loader, loader
     dist_path = RESULT_PATH / "distribution.csv"
     figure_path = RESULT_PATH / "train-distribution.png"
 
@@ -85,17 +80,21 @@ def load_data(partition_id: int, batch_size: int, fds):
         partition_train_test["train"],  # pyright: ignore[reportArgumentType]
         batch_size=batch_size,
         shuffle=True,
+        pin_memory=True,
+        num_workers=3,
     )
     testloader = DataLoader(
         partition_train_test["test"],  # pyright: ignore[reportArgumentType]
         batch_size=batch_size,
         shuffle=False,
+        pin_memory=True,
+        num_workers=3,
     )
     return trainloader, testloader
 
 
 def load_validation_data(fds: FederatedDataset):
-    return fds.load_split("test").to_iterable_dataset()
+    return fds.load_split("test").to_iterable_dataset(64)
 
 
 def train(net, trainloader, epochs: int, device):
@@ -170,7 +169,7 @@ def test_validation_prediction(net, valloader, device, batch_size=32):
     net.eval()
     with torch.no_grad():
         loader = valloader.map(transform_map)
-        dataloader = DataLoader(loader, batch_size=batch_size, shuffle=False)
+        dataloader = DataLoader(loader, batch_size=batch_size, shuffle=False, pin_memory=True, num_workers=3)
         preds = torch.empty(0, len(cifar10_classes), dtype=torch.float, device=device)
         labels = torch.empty(0, dtype=torch.long, device=device)
         for batch in dataloader:

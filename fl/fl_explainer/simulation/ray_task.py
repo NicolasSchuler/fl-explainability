@@ -1,32 +1,26 @@
 import copy
-import random
-from logging import INFO
-from typing import Optional
+import itertools
+import shutil
+from typing import Dict, Optional, Union
 
 import click
 import ray
 from flwr.common import (
     Context,
-    DisconnectRes,
-    EvaluateIns,
     EvaluateRes,
-    FitIns,
     FitRes,
-    GetParametersIns,
-    GetParametersRes,
-    GetPropertiesIns,
-    GetPropertiesRes,
-    ReconnectIns,
+    Parameters,
     RecordSet,
-    log,
 )
 from flwr.common.typing import UserConfig
 from flwr.server import ClientManager
 from flwr.server.client_proxy import ClientProxy
-from flwr.server.criterion import Criterion
+from flwr.server.strategy import Strategy
+from flwr_datasets import FederatedDataset
 
 from fl_explainer.common import ClientMethods
 from fl_explainer.simulation.simulation import Simulation
+from fl_explainer.simulation.stubs import ClientManagerStub, ClientProxyStub
 from fl_explainer.task import load_fds
 from fl_explainer.utils import cleanup
 
@@ -42,11 +36,13 @@ class RayTaskSimulator(Simulation):
         self._num_cpus_total = config["num_cpus_total"]
         self._num_gpus_total = config["num_gpus_total"]
         self._num_workers = config["num_workers"]
-        self._memory = config["kwargs"]["max_memory_worker"] * 1024 * 1024
+        self._max_memory_total = config["max_memory_total"]
+        self._memory_worker = config["kwargs"]["max_memory_worker"] * 1024 * 1024
         self._client_fn = config["client_fn"]
         self._server_fn = config["server_fn"]
         self._run_id = config["kwargs"]["run_id"]
         self._server_node_id = 0
+        self._ray_namespace = config["kwargs"]["ray_namespace"]
 
         ray.init(
             address=config["kwargs"]["ray_address"],
@@ -55,11 +51,11 @@ class RayTaskSimulator(Simulation):
             include_dashboard=config["kwargs"]["ray_dashboard"],
             dashboard_host=config["kwargs"]["ray_dashboard_host"],
             dashboard_port=config["kwargs"]["ray_dashboard_port"],
+            namespace=self._ray_namespace,
         )
 
     def run_loop(self):
-        click.echo("Starting Simulation Engine")
-
+        click.echo(click.style("Starting Simulation Engine", bold=True, underline=True, fg="green"))
         # Create server context
         server_node_config = {}
         server_state = RecordSet(parameters_records={}, metrics_records={}, configs_records={})
@@ -74,112 +70,152 @@ class RayTaskSimulator(Simulation):
             run_config=server_run_config,
         )
 
-        # Create client state and config
-        client_states = {
+        # Create client contexts
+        client_states: Dict[int, RecordSet] = {
             i: RecordSet(parameters_records={}, metrics_records={}, configs_records={})
             for i in range(self._num_clients)
         }
+        client_node_configs: Dict[int, UserConfig] = {
+            i: {"partition-id": i, "num-partitions": self._num_clients} for i in range(self._num_clients)
+        }
         client_configs = {i: copy.deepcopy(server_run_config) for i in range(self._num_clients)}
-
+        client_contexts = {
+            i: Context(self._run_id, i, client_node_configs[i], client_states[i], client_configs[i])
+            for i in range(self._num_clients)
+        }
         # Create server
-        server = self._server_fn(server_context)
-        client_manager = RayClientManager(self._num_clients)
+        fds = load_fds(1)
+        ray_fds = ray.put(fds)
+        server = self._server_fn(server_context, ray.get(ray_fds))
+        client_mng = ClientManagerStub(self._num_clients)
 
-        params = server.strategy.initial_parameters  # type: ignore
-        fds = ray.put(load_fds(self._num_clients))
+        init_params = server.strategy.initial_parameters  # type: ignore
+        strategy: Strategy = server.strategy
+        global_params = init_params
         # FL loop
-        for i in range(1):
-            log(INFO, f"[Round {i}]")
-            configure_fit_res = server.strategy.configure_fit(i, params, client_manager)
-            futures = []
-            for c, ins in configure_fit_res:
+        for server_round in range(1, self._fl_rounds + 1):
+            click.echo(click.style(f"Started Federated Learning Round: {server_round}", italic=True, fg="green"))
+            configure_fit_res = self._configure_fit(strategy, server_round, global_params, client_mng)
+            fit_res, fit_failures = self._fit_clients(configure_fit_res, client_contexts, ray_fds)
+            agg_params, _agg_metrics = self._aggregate_fit(strategy, server_round, fit_res, fit_failures)
+            params, eval_res = self._evaluate(strategy, server_round, agg_params, global_params)
+            global_params = params
+            configure_eval_res = self._configure_evaluate_clients(
+                strategy, server_round, copy.deepcopy(global_params), client_mng
+            )
+            eval_res, eval_failures = self._evaluate_clients(configure_eval_res, client_contexts, ray_fds)
+            _agg_loss, _agg_metrics = self._aggregate_evaluate(strategy, server_round, eval_res, eval_failures)
+            click.echo(click.style(f"Finished Federated Learning Round: {server_round}", italic=True, fg="green"))
+
+        self._finalize()
+
+    def _configure_fit(self, strategy: Strategy, server_round: int, init_params: Parameters, client_mng: ClientManager):
+        click.echo(click.style(" >Configure Fit", italic=True, fg="green"))
+        return strategy.configure_fit(server_round, init_params, client_mng)
+
+    def _fit_clients(self, configure_fit_res, contexts, fds: FederatedDataset):
+        click.echo(click.style(" >Fit Clients", italic=True, fg="green"))
+        return self._call_clients(configure_fit_res, contexts, fds, ClientMethods.FIT)
+
+    def _evaluate_clients(self, configure_eval_res, contexts, fds: FederatedDataset):
+        click.echo(click.style(" >Evaluate Clients", italic=True, fg="green"))
+        return self._call_clients(configure_eval_res, contexts, fds, ClientMethods.EVALUATE)
+
+    def _call_clients(self, configure_res, contexts, fds: FederatedDataset, method: ClientMethods):
+        label = f"Calling {method} on Clients"
+        with click.progressbar(
+            length=self._num_clients,
+            show_pos=True,
+            width=shutil.get_terminal_size()[0] - len(label) - 12,
+            label=label,
+        ) as bar:
+            tasks = {}
+            obj_lists = {}
+
+            # Check if parameters are going to be the same -> don't need to save multiple times in shared memory
+            groups_ids = []  # grouped ids for same parameters e.g. [[1,2,3], [4,5,6]]
+            groups_params = []  # grouped parameters
+            for k, g in itertools.groupby(configure_res, lambda cres: cres[1].parameters.tensors):
+                ids = [int(x[0].cid) for x in g]
+                groups_ids.append(sorted(ids))
+                groups_params.append(k)
+
+            # Call the clients
+            dealt_with = []  # contains index of groups_id
+
+            for c, ins in configure_res:
                 id = int(c.cid)
-                client_node_config: UserConfig = {"partition-id": int(c.cid), "num-partitions": int(self._num_clients)}
-                client_context = Context(self._run_id, id, client_node_config, client_states[id], client_configs[id])
 
-                futures.append(
-                    self._client_fn.options(
-                        num_cpus=self._num_cpus_worker, num_gpus=self._num_gpus_worker, memory=self._memory
-                    ).remote(client_context, ClientMethods.FIT, fds, ins)
-                )
-
-            remaining_refs = futures
+                # get index of group
+                g_id = self._get_gid(id, groups_ids)
+                if g_id in dealt_with:
+                    ins.parameters.tensor_type = "ray.store"
+                    ins.parameters.tensors = obj_lists[g_id]
+                else:
+                    ins.parameters.tensor_type = "ray.store"
+                    params = ray.put(ins.parameters.tensors)
+                    obj_lists[g_id] = params
+                    ins.parameters.tensors = obj_lists[g_id]
+                    dealt_with.append(g_id)
+                tasks[
+                    ray.remote(max_calls=3)(self._client_fn)
+                    .options(num_cpus=self._num_cpus_worker, num_gpus=self._num_gpus_worker, memory=self._memory_worker)
+                    .remote(contexts[id], ins, method=method, fds=fds)
+                ] = id
+            results: list[tuple[ClientProxy, Union[FitRes, EvaluateRes]]] = []
+            dealt_with = []
+            remaining_refs = list(tasks.keys())
             while remaining_refs:
                 ready_refs, remaining_refs = ray.wait(remaining_refs, num_returns=1, timeout=None)
                 for r in ready_refs:
-                    print(ray.get(r).status)
-                    ray.cancel(r, force=True, recursive=True)
-            del futures
-            cleanup()
+                    result, new_context = ray.get(r)
+                    results.append((ClientProxyStub(tasks[r]), result))
+                    id = tasks[r]
+                    contexts[id] = new_context
+                    dealt_with.append(id)
+                    g_id = self._get_gid(id, groups_ids)
+                    if set(dealt_with) >= set(groups_ids[g_id]):
+                        if obj_lists[g_id] is not None:
+                            ray.internal.free([obj_lists[g_id]])
+                            del obj_lists[g_id]
+                        else:
+                            pass
+                    else:
+                        pass
+                    del r
+                    bar.update(1)
+        cleanup()
+        # assume no failures happened
+        return results, []
 
-        import time
+    def _get_gid(self, id, group_ids):
+        for idx, group in enumerate(group_ids):
+            if id in group:
+                return idx
+            else:
+                continue
+        return ValueError
 
-        time.sleep(30)
-        self._finalize()
+    def _aggregate_fit(self, strategy: Strategy, server_round, results, failures):
+        click.echo(click.style(" >Aggregate Fit", italic=True, fg="green"))
+        return strategy.aggregate_fit(server_round, results, failures)
+
+    def _aggregate_evaluate(self, strategy: Strategy, server_round, results, failures):
+        click.echo(click.style(" >Aggregate Evaluate", italic=True, fg="green"))
+        return strategy.aggregate_evaluate(server_round, results, failures)
+
+    def _evaluate(self, strategy: Strategy, server_round, params: Optional[Parameters], global_params: Parameters):
+        click.echo(click.style(" >Evaluate", italic=True, fg="green"))
+        if params is None:
+            params = global_params
+        return params, strategy.evaluate(server_round, params)
+
+    def _configure_evaluate_clients(
+        self, strategy: Strategy, server_round, params: Parameters, client_mng: ClientManager
+    ):
+        click.echo(click.style(" >Configure Evaluate", italic=True, fg="green"))
+        return strategy.configure_evaluate(server_round, params, client_mng)
 
     def _finalize(self):
-        click.echo("Shutdown Simulation Engine")
+        click.echo(click.style("Shutdown Simulation Engine", bold=True, underline=True))
         ray.shutdown()
-        exit(0)
-
-
-class RayClientManager(ClientManager):
-    def __init__(self, num_clients):
-        self.num_clients = num_clients
-        self.clients = {f"{i}": ClientProxyStub(str(i)) for i in range(num_clients)}
-
-    def num_available(self) -> int:
-        return self.num_clients
-
-    def register(self, client: ClientProxy) -> bool:
-        raise NotImplementedError
-
-    def unregister(self, client: ClientProxy) -> None:
-        raise NotImplementedError
-
-    def wait_for(self, num_clients: int, timeout: int) -> bool:
-        raise NotImplementedError
-
-    def all(self) -> dict[str, ClientProxy]:
-        return self.clients  # type: ignore
-
-    def sample(
-        self, num_clients: int, min_num_clients: Optional[int] = None, criterion: Optional[Criterion] = None
-    ) -> list[ClientProxy]:
-        # Sample clients which meet the criterion
-        available_cids = list(self.clients)
-        if criterion is not None:
-            available_cids = [cid for cid in available_cids if criterion.select(self.clients[cid])]
-
-        if num_clients > len(available_cids):
-            log(
-                INFO,
-                "Sampling failed: number of available clients" " (%s) is less than number of requested clients (%s).",
-                len(available_cids),
-                num_clients,
-            )
-            return []
-
-        sampled_cids = random.sample(available_cids, num_clients)
-        return [self.clients[cid] for cid in sampled_cids]
-
-
-class ClientProxyStub(ClientProxy):
-    def get_properties(
-        self, ins: GetPropertiesIns, timeout: Optional[float], group_id: Optional[int]
-    ) -> GetPropertiesRes:
-        return None  # type: ignore
-
-    def get_parameters(
-        self, ins: GetParametersIns, timeout: Optional[float], group_id: Optional[int]
-    ) -> GetParametersRes:
-        return None  # type: ignore
-
-    def fit(self, ins: FitIns, timeout: Optional[float], group_id: Optional[int]) -> FitRes:
-        return None  # type: ignore
-
-    def evaluate(self, ins: EvaluateIns, timeout: Optional[float], group_id: Optional[int]) -> EvaluateRes:
-        return None  # type: ignore
-
-    def reconnect(self, ins: ReconnectIns, timeout: Optional[float], group_id: Optional[int]) -> DisconnectRes:
-        return None  # type: ignore

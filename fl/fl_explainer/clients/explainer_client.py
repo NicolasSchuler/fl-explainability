@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 import numpy as np
+import ray
 import torch
 from flwr.client import Client
 from flwr.common import (
@@ -53,18 +54,26 @@ class FlowerClient(Client):
     def __init__(
         self,
         context: Context,
-        model_fn: Callable[[], torch.nn.Module],
         device: torch.device,
         explainer_methods: List[ExplainerMethods],
         explainer_methods_kwargs: Dict[ExplainerMethods, Dict],
         explainer_metrics: List[ExplainerMetrics],
         explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict],
         fds: Optional[FederatedDataset] = None,
+        model_fn: Optional[Callable[[], torch.nn.Module]] = None,
+        model: Optional[torch.nn.Module] = None,
     ):
         self.device = device
         self.context = context
         self.client_state = self.context.state
-        self.net = model_fn()
+        if model_fn:
+            self.net = model_fn()
+        elif model:
+            self.net = model
+        else:
+            raise ValueError("You need to specify a model to be used")
+
+        print(model_fn.cache_info())
         self.partition_id = int(self.context.node_config["partition-id"])
         self.num_partitions = int(self.context.node_config["num-partitions"])
 
@@ -194,10 +203,10 @@ class FlowerClient(Client):
         match ins.parameters.tensor_type:
             case "padded.numpy.ndarray":
                 return parameters_to_ndarrays(remove_padding_shm(ins))
-            case "pyarrow":
-                ins.parameters.tensors = ins.parameters.tensors.to_numpy(zero_copy_only=False)
-                ins.parameters.tensor_type = "numpy.ndarray"
-                return parameters_to_ndarrays(ins.parameters)
+            case "ray.store":
+                params = Parameters(tensors=ray.get(ins.parameters.tensors), tensor_type="nump.ndarray")
+                del ins.parameters.tensors
+                return parameters_to_ndarrays(params)
             case "shared_memory.numpy.ndarray":
                 from multiprocessing import shared_memory
 
@@ -233,36 +242,33 @@ class FlowerClient(Client):
 
 
 @staticmethod
-def explainer_client_fn(context: Context):
-    return FlowerClient(
-        context,
-        get_model,
-        device,
-        explainer_methods,
-        explainer_methods_kwargs,
-        explainer_metrics,
-        explainer_metrics_kwargs,
-    ).to_client()
-
-
-def client_fn_wrapper(context: Context, method: ClientMethods, fds, *args) -> FitRes | EvaluateRes:
+def client_fn(
+    context: Context, *args, method: Optional[ClientMethods] = None, fds: Optional[FederatedDataset] = None, **kwargs
+) -> tuple[FitRes | EvaluateRes | GetParametersRes, Context] | Client:
     client = FlowerClient(
         context,
-        get_model,
         device,
         explainer_methods,
         explainer_methods_kwargs,
         explainer_metrics,
         explainer_metrics_kwargs,
         fds=fds,
+        model_fn=get_model,
     ).to_client()
-    res = None
-    match method:
-        case ClientMethods.FIT:
-            res = client.fit(*args)
-        case ClientMethods.EVALUATE:
-            res = client.evaluate(*args)
-        case _:
-            raise NotImplementedError
-    client = None
-    return res
+    if method is None:
+        # Ray Actor -> flwr compatible
+        return client
+    else:
+        # Ray Task
+        res = None
+        match method:
+            case ClientMethods.FIT:
+                res = client.fit(*args)
+            case ClientMethods.EVALUATE:
+                res = client.evaluate(*args)
+            case ClientMethods.GET_PARAMETERS:
+                res = client.get_parameters(*args)
+            case _:
+                raise NotImplementedError
+        client = None
+        return res, context

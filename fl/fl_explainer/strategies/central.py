@@ -31,6 +31,7 @@ from fl_explainer.settings import (
 from fl_explainer.task import (
     get_weights,
     load_data,
+    load_fds,
     load_validation_data,
     test_validation_prediction,
     train,
@@ -55,6 +56,7 @@ class Central(Strategy):
         batch_size: int = 128,
         local_epochs: int = 1,
         store_model: bool = False,
+        fds=None,
     ):
         self.context = context
         self.explainer_methods = explainer_methods
@@ -73,6 +75,7 @@ class Central(Strategy):
         self.batch_size = batch_size
         self.store_model = bool(self.context.run_config["save-global-model"]) or store_model
         self.local_epochs = local_epochs
+        self.fds = fds
         self._set_context_state()
 
     def _set_context_state(self):
@@ -130,8 +133,10 @@ class Central(Strategy):
         self.model = self.model_fn()
         self._set_model_params()
         self.model.to(self.device)
-        trainloader, _valloader = load_data(self.partition_id, self.num_clients, self.batch_size)
-        valloader = load_validation_data(self.num_clients)
+        if self.fds is None:
+            self.fds = load_fds(self.num_clients)
+        trainloader, _valloader = load_data(self.partition_id, self.batch_size, self.fds)
+        valloader = load_validation_data(self.fds)
         log(INFO, f"[ROUND {server_round}] Global Model Fit")
         model_path = Path(RESULT_PATH / f"global.round.{server_round}.model.pth")
         train_loss = train(self.model, trainloader, self.local_epochs, self.device)
@@ -194,7 +199,7 @@ class Central(Strategy):
 
 
 @staticmethod
-def central_server_fn(context: Context):
+def central_server_fn(context: Context, fds=None):
     num_rounds = int(context.run_config["num-server-rounds"])
     # Initialize model parameters
     ndarrays = get_weights(get_model())
@@ -208,6 +213,7 @@ def central_server_fn(context: Context):
         explainer_metrics,
         explainer_metrics_kwargs,
         parameters,
+        fds=fds,
     )
     config = ServerConfig(num_rounds=num_rounds, round_timeout=None)
 

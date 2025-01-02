@@ -6,10 +6,12 @@ from multiprocessing import cpu_count
 from pathlib import Path
 
 import click
+import psutil
 from click.core import ParameterSource
 
 from fl_explainer.simulation.process_pool import ProcessPoolSimulator
 from fl_explainer.simulation.process_pool_shm import ProcessPoolSimulatorSharedMemory
+from fl_explainer.simulation.ray_actor import RayActorSimulator
 from fl_explainer.simulation.ray_task import RayTaskSimulator
 
 
@@ -18,7 +20,7 @@ from fl_explainer.simulation.ray_task import RayTaskSimulator
     "-b",
     "--backend",
     required=True,
-    type=click.Choice(["ray-task", "process-pool", "process-pool-shm"]),
+    type=click.Choice(["ray-task", "ray-actor", "process-pool", "process-pool-shm"]),
     help="Select which simulation backend to be used",
 )
 @click.option("-n", "--num-clients", type=int, help="Number of clients participating in the federation")
@@ -40,6 +42,7 @@ from fl_explainer.simulation.ray_task import RayTaskSimulator
 )
 @click.option("--num-cpus-worker", type=int, help="Number of CPUs each worker can utilize")
 @click.option("--num-gpus-worker", type=float, help="Number of GPUs each worker can utilize")
+@click.option("--max-memory-total", type=int, help="Total maximum memory to be utilized")
 @click.option("--max-memory-worker", type=float, default=4, help="Specify maximum memory a worker uses (in GB)")
 @click.option(
     "--overwrite-app-config",
@@ -55,6 +58,9 @@ from fl_explainer.simulation.ray_task import RayTaskSimulator
 @click.option("--ray-dashboard", is_flag=True, type=bool, default=False, help="Activate Ray Dashboard")
 @click.option("--ray-dashboard-port", type=int, default=8265, help="Ray Dashboard port")
 @click.option("--ray-dashboard-host", type=str, default="127.0.0.1", help="Ray Dashboard host")
+@click.option(
+    "--ray-namespace", type=str, default="flwr-simulation", help="Namespace for Ray Cluster that is going to be used"
+)
 @click.option("--run-id", type=str, help="ID for the current run. Defaults to generated UUID4")
 @click.argument("client_fn", nargs=1, type=str)
 @click.argument("server_fn", nargs=1, type=str)
@@ -81,6 +87,10 @@ def simulation(**kwargs):
     if backend == "ray-task":
         click.echo("Ray-Task Simulation Engine has been chosen")
         sim = RayTaskSimulator(config)
+        sim.run_loop()
+    elif backend == "ray-actor":
+        click.echo("Ray-Actor Simulation Engine has been chosen")
+        sim = RayActorSimulator(config)
         sim.run_loop()
     elif backend == "process-pool" or backend == "process-pool-shm":
         if click.get_current_context().get_parameter_source("ray_address") == ParameterSource.COMMANDLINE:
@@ -218,6 +228,16 @@ def validate_config(kwargs, pyproject):
         if kwargs["backend"] not in ["process-pool", "process-pool-shm"]:
             click.echo("Total number of gpus not provided assuming none are used")
             config["num_gpus_total"] = 0
+
+    if kwargs["max_memory_total"]:
+        config["max_memory_total"] = kwargs.pop("max_memory_total")
+
+        if kwargs["backend"] in ["process-pool", "process-pool-shm"]:
+            click.echo("--max-memory-total option not supported when using ProcessPool Engine -> ignoring", err=True)
+    else:
+        if kwargs["backend"] not in ["process-pool", "process-pool-shm"]:
+            click.echo("Total maximum memory not provided, assuming 98% of total available memory")
+            config["max_memory_total"] = int(psutil.virtual_memory().total * 0.98)
 
     if kwargs["num_workers"]:
         config["num_workers"] = kwargs.pop("num_workers")
