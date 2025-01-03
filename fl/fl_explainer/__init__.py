@@ -1,10 +1,8 @@
 import logging
-import multiprocessing
 import os
 import random
 import warnings
 from datetime import datetime
-from multiprocessing import cpu_count
 from pathlib import Path
 
 import flwr
@@ -28,9 +26,6 @@ cudnn.benchmark = True
 # Deactivate debug APIs
 torch.autograd.set_detect_anomaly(False)
 torch.autograd.profiler.profile(enabled=False)
-
-# Set number of MP Threads
-os.environ["OMP_NUM_THREADS"] = str(cpu_count())
 
 # Logging to file
 log_prefix = datetime.now().strftime("%d-%m-%Y %H-%M-%S")

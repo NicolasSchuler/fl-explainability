@@ -94,7 +94,7 @@ def load_data(partition_id: int, batch_size: int, fds):
 
 
 def load_validation_data(fds: FederatedDataset):
-    return fds.load_split("test").to_iterable_dataset(64)
+    return fds.load_split("test")
 
 
 def train(net, trainloader, epochs: int, device):
@@ -120,7 +120,7 @@ def train(net, trainloader, epochs: int, device):
             running_loss += loss.item()
         if not skip_lr_sched:
             exp_lr_scheduler.step()
-    avg_trainloss = float(running_loss / len(trainloader))
+    avg_trainloss = running_loss / len(trainloader)
     del scaler, optimizer, exp_lr_scheduler, criterion
     return avg_trainloss
 
@@ -168,8 +168,8 @@ def remove_padding_shm(ins) -> Parameters:
 def test_validation_prediction(net, valloader, device, batch_size=32):
     net.eval()
     with torch.no_grad():
-        loader = valloader.map(transform_map)
-        dataloader = DataLoader(loader, batch_size=batch_size, shuffle=False, pin_memory=True, num_workers=3)
+        loader = valloader.with_transform(apply_transforms)
+        dataloader = DataLoader(loader, batch_size=batch_size, shuffle=True, pin_memory=True, num_workers=3)
         preds = torch.empty(0, len(cifar10_classes), dtype=torch.float, device=device)
         labels = torch.empty(0, dtype=torch.long, device=device)
         for batch in dataloader:

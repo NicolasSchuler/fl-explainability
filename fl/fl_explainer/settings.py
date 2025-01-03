@@ -9,10 +9,9 @@ from fl_explainer.common import ExplainerMethods, ExplainerMetrics
 from fl_explainer.utils import perturb_fn_random_noise, perturb_fn_squares
 
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-# Normally 100-150
 N_PERTURB_SAMPLES = 100
 explainer_methods: List[ExplainerMethods] = [
-    # ExplainerMethods.CAPTUM_SALIENCY,
+    ExplainerMethods.CAPTUM_SALIENCY,
     # ExplainerMethods.CAPTUM_DEEPLIFT_SHAP,
     # ExplainerMethods.CAPTUM_GRADIENT_SHAP,
     # ExplainerMethods.PYTORCH_GRAD_CAM,
@@ -35,20 +34,20 @@ explainer_methods: List[ExplainerMethods] = [
 explainer_methods_kwargs: Dict[ExplainerMethods, Dict] = {}
 explainer_metrics: List[ExplainerMetrics] = [
     # ExplainerMetrics.CAPTUM_ATTACK_COMPARATOR,
-    # ExplainerMetrics.QUANTUS_FAITHFULNESS_SELECTIVITY,
-    # ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION,
-    # ExplainerMetrics.QUANTUS_FAITHFULNESS_ESTIMATE,
-    # ExplainerMetrics.QUANTUS_FAITHFULNESS_ROAD,
-    # ExplainerMetrics.QUANTUS_COMPLEXITY_SPARSENESS,
-    # ExplainerMetrics.QUANTUS_FAITHFULNESS_PIXEL_FLIPPING,
-    # ExplainerMetrics.QUANTUS_FAITHFULNESS_REGION_PERTURBATION,
-    # ExplainerMetrics.CAPTUM_INFIDELITY,
-    # ExplainerMetrics.IROF,
-    # ExplainerMetrics.IAUC,
-    # ExplainerMetrics.QUANTUS_RANDOMISATION_MPRT,  # NOT FOR LONG TAKING METHODS
-    # ExplainerMetrics.QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE,  # NOT FOR LONG TAKING METHODS
-    # ExplainerMetrics.QUANTUS_ROBUSTNESS_AVG_SENSITIVITY,  # NOT FOR LONG TAKING METHODS
-    # ExplainerMetrics.CAPTUM_SENSITIVITY,  # NOT FOR LONG TAKING METHODS
+    ExplainerMetrics.QUANTUS_FAITHFULNESS_SELECTIVITY,
+    ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION,
+    ExplainerMetrics.QUANTUS_FAITHFULNESS_ESTIMATE,
+    ExplainerMetrics.QUANTUS_FAITHFULNESS_ROAD,
+    ExplainerMetrics.QUANTUS_COMPLEXITY_SPARSENESS,
+    ExplainerMetrics.QUANTUS_FAITHFULNESS_PIXEL_FLIPPING,
+    ExplainerMetrics.QUANTUS_FAITHFULNESS_REGION_PERTURBATION,
+    ExplainerMetrics.CAPTUM_INFIDELITY,
+    ExplainerMetrics.IROF,
+    ExplainerMetrics.IAUC,
+    ExplainerMetrics.QUANTUS_RANDOMISATION_MPRT,  # NOT FOR LONG TAKING METHODS
+    ExplainerMetrics.QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE,  # NOT FOR LONG TAKING METHODS
+    ExplainerMetrics.QUANTUS_ROBUSTNESS_AVG_SENSITIVITY,  # NOT FOR LONG TAKING METHODS
+    ExplainerMetrics.CAPTUM_SENSITIVITY,  # NOT FOR LONG TAKING METHODS
 ]
 explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
     ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION: {

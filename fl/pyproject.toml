@@ -58,11 +58,11 @@ packages = ["."]
 publisher = "Nicolas Sebastian Schuler"
 
 [tool.flwr.app.components]
-serverapp = "fl_explainer.server_app:app"
-clientapp = "fl_explainer.client_app:app"
+serverapp = "fl_explainer.server_app:server_app"
+clientapp = "fl_explainer.fn:client_app"
 
 [tool.flwr.app.config]
-num-server-rounds = 10
+num-server-rounds = 25
 fraction-fit = 1.0
 local-epochs = 1
 fraction-evaluate = 1.0
@@ -80,7 +80,7 @@ default = "local-simulation"
 [tool.flwr.federations.local-simulation]
 options.num-supernodes = 10
 options.backend.client-resources.num-cpus = 4
-options.backend.client-resources.num-gpus = 0.2
+options.backend.client-resources.num-gpus = 0.165
 
 [tool.pyright]
 venvPath = "./"

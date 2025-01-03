@@ -1,9 +1,9 @@
 from flwr.client import ClientApp
 
-from fl_explainer.clients.dummy_client import client_fn
-from fl_explainer.strategies.central import central_server_fn
+from fl_explainer.clients.explainer_client import client_fn
+from fl_explainer.strategies.explainer import explainer_server_fn
 
-server_fn = central_server_fn
+server_fn = explainer_server_fn
 
 client_fn = client_fn
 

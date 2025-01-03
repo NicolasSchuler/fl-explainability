@@ -9,6 +9,7 @@ from flwr.common import (
     Context,
     EvaluateRes,
     FitRes,
+    GetParametersRes,
     Parameters,
     RecordSet,
 )
@@ -84,7 +85,7 @@ class RayActorSimulator(Simulation):
             for i in range(self._num_clients)
         }
         # Create server
-        fds = load_fds(1)
+        fds = load_fds(self._num_clients)
         ray_fds = ray.put(fds)
         server = self._server_fn(server_context, ray.get(ray_fds))
         client_mng = ClientManagerStub(self._num_clients)
@@ -99,7 +100,7 @@ class RayActorSimulator(Simulation):
                 namespace=self._ray_namespace,
                 num_cpus=self._num_cpus_worker,
                 num_gpus=self._num_gpus_worker,
-                memory=self._memory_worker,
+                # memory=self._memory_worker,
             ).remote(self._client_fn, client_contexts[i], fds=ray_fds)
             for i in range(self._num_clients)
         }
@@ -121,15 +122,15 @@ class RayActorSimulator(Simulation):
         self._finalize()
 
     def _configure_fit(self, strategy: Strategy, server_round: int, init_params: Parameters, client_mng: ClientManager):
-        click.echo(click.style(" >Configure Fit", italic=True, fg="green"))
+        click.echo(click.style(" > Configure Fit", italic=True, fg="green"))
         return strategy.configure_fit(server_round, init_params, client_mng)
 
     def _fit_clients(self, actors, configure_fit_res):
-        click.echo(click.style(" >Fit Clients", italic=True, fg="green"))
+        click.echo(click.style(" > Fit Clients", italic=True, fg="green"))
         return self._call_clients(actors, configure_fit_res, ClientMethods.FIT)
 
     def _evaluate_clients(self, actors, configure_eval_res):
-        click.echo(click.style(" >Evaluate Clients", italic=True, fg="green"))
+        click.echo(click.style(" > Evaluate Clients", italic=True, fg="green"))
         return self._call_clients(actors, configure_eval_res, ClientMethods.EVALUATE)
 
     def _call_clients(self, actors, configure_res, method: ClientMethods):
@@ -178,13 +179,13 @@ class RayActorSimulator(Simulation):
                     case _:
                         raise ValueError("Method should be FIT, EVALUATE, or GET_PARAMETERS")
 
-            results: list[tuple[ClientProxy, Union[FitRes, EvaluateRes]]] = []
+            results: list[tuple[ClientProxy, Union[FitRes, EvaluateRes, GetParametersRes]]] = []
             dealt_with = []
             remaining_refs = list(tasks.keys())
             while remaining_refs:
                 ready_refs, remaining_refs = ray.wait(remaining_refs, num_returns=1, timeout=None)
                 for r in ready_refs:
-                    result, _new_context = ray.get(r)
+                    result = ray.get(r)
                     results.append((ClientProxyStub(tasks[r]), result))
                     id = tasks[r]
                     dealt_with.append(id)
@@ -213,15 +214,15 @@ class RayActorSimulator(Simulation):
         return ValueError
 
     def _aggregate_fit(self, strategy: Strategy, server_round, results, failures):
-        click.echo(click.style(" >Aggregate Fit", italic=True, fg="green"))
+        click.echo(click.style(" > Aggregate Fit", italic=True, fg="green"))
         return strategy.aggregate_fit(server_round, results, failures)
 
     def _aggregate_evaluate(self, strategy: Strategy, server_round, results, failures):
-        click.echo(click.style(" >Aggregate Evaluate", italic=True, fg="green"))
+        click.echo(click.style(" > Aggregate Evaluate", italic=True, fg="green"))
         return strategy.aggregate_evaluate(server_round, results, failures)
 
     def _evaluate(self, strategy: Strategy, server_round, params: Optional[Parameters], global_params: Parameters):
-        click.echo(click.style(" >Evaluate", italic=True, fg="green"))
+        click.echo(click.style(" > Evaluate", italic=True, fg="green"))
         if params is None:
             params = global_params
         return params, strategy.evaluate(server_round, params)
@@ -229,7 +230,7 @@ class RayActorSimulator(Simulation):
     def _configure_evaluate_clients(
         self, strategy: Strategy, server_round, params: Parameters, client_mng: ClientManager
     ):
-        click.echo(click.style(" >Configure Evaluate", italic=True, fg="green"))
+        click.echo(click.style(" > Configure Evaluate", italic=True, fg="green"))
         return strategy.configure_evaluate(server_round, params, client_mng)
 
     def _finalize(self):

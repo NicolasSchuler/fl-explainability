@@ -84,7 +84,7 @@ class RayTaskSimulator(Simulation):
             for i in range(self._num_clients)
         }
         # Create server
-        fds = load_fds(1)
+        fds = load_fds(self._num_clients)
         ray_fds = ray.put(fds)
         server = self._server_fn(server_context, ray.get(ray_fds))
         client_mng = ClientManagerStub(self._num_clients)
@@ -110,15 +110,15 @@ class RayTaskSimulator(Simulation):
         self._finalize()
 
     def _configure_fit(self, strategy: Strategy, server_round: int, init_params: Parameters, client_mng: ClientManager):
-        click.echo(click.style(" >Configure Fit", italic=True, fg="green"))
+        click.echo(click.style(" > Configure Fit", italic=True, fg="green"))
         return strategy.configure_fit(server_round, init_params, client_mng)
 
     def _fit_clients(self, configure_fit_res, contexts, fds: FederatedDataset):
-        click.echo(click.style(" >Fit Clients", italic=True, fg="green"))
+        click.echo(click.style(" > Fit Clients", italic=True, fg="green"))
         return self._call_clients(configure_fit_res, contexts, fds, ClientMethods.FIT)
 
     def _evaluate_clients(self, configure_eval_res, contexts, fds: FederatedDataset):
-        click.echo(click.style(" >Evaluate Clients", italic=True, fg="green"))
+        click.echo(click.style(" > Evaluate Clients", italic=True, fg="green"))
         return self._call_clients(configure_eval_res, contexts, fds, ClientMethods.EVALUATE)
 
     def _call_clients(self, configure_res, contexts, fds: FederatedDataset, method: ClientMethods):
@@ -197,11 +197,11 @@ class RayTaskSimulator(Simulation):
         return ValueError
 
     def _aggregate_fit(self, strategy: Strategy, server_round, results, failures):
-        click.echo(click.style(" >Aggregate Fit", italic=True, fg="green"))
+        click.echo(click.style(" > Aggregate Fit", italic=True, fg="green"))
         return strategy.aggregate_fit(server_round, results, failures)
 
     def _aggregate_evaluate(self, strategy: Strategy, server_round, results, failures):
-        click.echo(click.style(" >Aggregate Evaluate", italic=True, fg="green"))
+        click.echo(click.style(" > Aggregate Evaluate", italic=True, fg="green"))
         return strategy.aggregate_evaluate(server_round, results, failures)
 
     def _evaluate(self, strategy: Strategy, server_round, params: Optional[Parameters], global_params: Parameters):
@@ -213,7 +213,7 @@ class RayTaskSimulator(Simulation):
     def _configure_evaluate_clients(
         self, strategy: Strategy, server_round, params: Parameters, client_mng: ClientManager
     ):
-        click.echo(click.style(" >Configure Evaluate", italic=True, fg="green"))
+        click.echo(click.style(" > Configure Evaluate", italic=True, fg="green"))
         return strategy.configure_evaluate(server_round, params, client_mng)
 
     def _finalize(self):

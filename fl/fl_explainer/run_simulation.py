@@ -1,12 +1,15 @@
 import importlib
 import os
+import pprint
+import signal
 import tomllib
 import uuid
-from multiprocessing import cpu_count
+from multiprocessing import active_children, cpu_count
 from pathlib import Path
 
 import click
 import psutil
+import torch
 from click.core import ParameterSource
 
 from fl_explainer.simulation.process_pool import ProcessPoolSimulator
@@ -40,6 +43,12 @@ from fl_explainer.simulation.ray_task import RayTaskSimulator
     type=int,
     help="Number of total workers used during the *whole* simulation. If not explicitly given, it will be calculated from the settings in the pyproject.toml or if not possible default to 1",
 )
+@click.option(
+    "--num-threads",
+    type=int,
+    default=cpu_count(),
+    help="Set number of threads for torch, OMP_NUM_THREADS, MKL_NUM_THREADS, OPENBLAS_NUM_THREADS",
+)
 @click.option("--num-cpus-worker", type=int, help="Number of CPUs each worker can utilize")
 @click.option("--num-gpus-worker", type=float, help="Number of GPUs each worker can utilize")
 @click.option("--max-memory-total", type=int, help="Total maximum memory to be utilized")
@@ -62,12 +71,23 @@ from fl_explainer.simulation.ray_task import RayTaskSimulator
     "--ray-namespace", type=str, default="flwr-simulation", help="Namespace for Ray Cluster that is going to be used"
 )
 @click.option("--run-id", type=str, help="ID for the current run. Defaults to generated UUID4")
+@click.option(
+    "--print-config",
+    type=bool,
+    default=False,
+    help="Prints the parsed configuration at the beginning of the simulation",
+)
 @click.argument("client_fn", nargs=1, type=str)
 @click.argument("server_fn", nargs=1, type=str)
 @click.argument("federation", nargs=1, type=str, required=False)
 def simulation(**kwargs):
     """This script runs a federated learning simulation"""
     click.echo("Reading configuration")
+    # Set number of MP Threads
+    os.environ["OMP_NUM_THREADS"] = str(kwargs["num_threads"])
+    os.environ["OPENBLAS_NUM_THREADS"] = str(kwargs["num_threads"])
+    os.environ["MKL_NUM_THREADS"] = str(kwargs["num_threads"])
+    torch.set_num_threads(kwargs["num_threads"])
 
     pyproject_path = Path(os.path.dirname(__file__)) / "../pyproject.toml"
     if not pyproject_path.exists():
@@ -82,6 +102,9 @@ def simulation(**kwargs):
         exit(-1)
 
     config = validate_config(kwargs, pyproject)
+    if config["kwargs"]["print_config"]:
+        click.echo(click.style("Configuration to be used: ", fg="green"))
+        click.echo(pprint.pformat(config))
 
     backend = kwargs.pop("backend")
     if backend == "ray-task":
@@ -260,12 +283,10 @@ def validate_config(kwargs, pyproject):
 
 
 if __name__ == "__main__":
-    import multiprocessing
-    import signal
 
     def signal_handler(sig, frame):
         click.echo(click.style("Killing Application", bold=True, fg="red"))
-        active = multiprocessing.active_children()
+        active = active_children()
         for a in active:
             a.kill()
         exit(0)
