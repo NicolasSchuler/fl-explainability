@@ -53,6 +53,7 @@ class RayActorSimulator(Simulation):
             dashboard_host=config["kwargs"]["ray_dashboard_host"],
             dashboard_port=config["kwargs"]["ray_dashboard_port"],
             namespace=self._ray_namespace,
+            resources={"Custom": self._num_workers},
         )
 
     def run_loop(self):
@@ -94,28 +95,30 @@ class RayActorSimulator(Simulation):
         strategy: Strategy = server.strategy
         global_params = init_params
 
-        actors = {
-            i: ClientActor.options(
-                name=f"client-{i}",
-                namespace=self._ray_namespace,
-                num_cpus=self._num_cpus_worker,
-                num_gpus=self._num_gpus_worker,
-                # memory=self._memory_worker,
-            ).remote(self._client_fn, client_contexts[i], fds=ray_fds)
-            for i in range(self._num_clients)
-        }
+        actor_pool = ray.util.ActorPool(
+            [
+                ClientActor.options(
+                    name=f"client-{i}",
+                    namespace=self._ray_namespace,
+                    num_cpus=self._num_cpus_worker,
+                    num_gpus=self._num_gpus_worker,
+                    resources={"Custom": 1},
+                ).remote(self._client_fn, client_contexts[i], fds=ray_fds)
+                for i in range(self._num_clients)
+            ]
+        )
         # FL loop
         for server_round in range(1, self._fl_rounds + 1):
             click.echo(click.style(f"Started Federated Learning Round: {server_round}", italic=True, fg="green"))
             configure_fit_res = self._configure_fit(strategy, server_round, global_params, client_mng)
-            fit_res, fit_failures = self._fit_clients(actors, configure_fit_res)
+            fit_res, fit_failures = self._fit_clients(actor_pool, configure_fit_res)
             agg_params, _agg_metrics = self._aggregate_fit(strategy, server_round, fit_res, fit_failures)
             params, eval_res = self._evaluate(strategy, server_round, agg_params, global_params)
             global_params = params
             configure_eval_res = self._configure_evaluate_clients(
                 strategy, server_round, copy.deepcopy(global_params), client_mng
             )
-            eval_res, eval_failures = self._evaluate_clients(actors, configure_eval_res)
+            eval_res, eval_failures = self._evaluate_clients(actor_pool, configure_eval_res)
             _agg_loss, _agg_metrics = self._aggregate_evaluate(strategy, server_round, eval_res, eval_failures)
             click.echo(click.style(f"Finished Federated Learning Round: {server_round}", italic=True, fg="green"))
 
@@ -154,7 +157,6 @@ class RayActorSimulator(Simulation):
 
             # Call the clients
             dealt_with = []  # contains index of groups_id
-
             for c, ins in configure_res:
                 id = int(c.cid)
 
@@ -188,6 +190,10 @@ class RayActorSimulator(Simulation):
                     result = ray.get(r)
                     results.append((ClientProxyStub(tasks[r]), result))
                     id = tasks[r]
+
+                    # Free resources -> So that other actors get a chance working
+                    # actors[id].kill()
+                    print(dir(actors[id]))
                     dealt_with.append(id)
                     g_id = self._get_gid(id, groups_ids)
                     if set(dealt_with) >= set(groups_ids[g_id]):
