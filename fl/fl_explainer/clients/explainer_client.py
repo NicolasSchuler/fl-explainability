@@ -73,7 +73,6 @@ class FlowerClient(Client):
         else:
             raise ValueError("You need to specify a model to be used")
 
-        print(model_fn.cache_info())
         self.partition_id = int(self.context.node_config["partition-id"])
         self.num_partitions = int(self.context.node_config["num-partitions"])
 

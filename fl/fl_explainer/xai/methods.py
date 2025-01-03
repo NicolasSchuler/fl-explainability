@@ -52,25 +52,20 @@ def _generate_test_images(loader, device) -> Tuple[torch.Tensor, torch.Tensor]:
         else:
             continue
 
-    sorted_idxs = sorted(idxs)
-    test_images = [pytorch_transforms(x["img"]) for (idx, x) in enumerate(loader) if idx in sorted_idxs]
-
     return (
-        torch.as_tensor(np.array(test_images), device=device).requires_grad_(True),
-        torch.from_numpy(np.array(sorted_idxs)).to(device),
+        torch.from_numpy(np.array([pytorch_transforms(loader[idxs[key]]["img"]) for key in sorted(idxs)]))
+        .to(device)
+        .requires_grad_(True),
+        torch.from_numpy(np.array(sorted(idxs))).to(device),
     )
 
 
 def _generate_background_images(loader, device) -> Tuple[torch.Tensor, torch.Tensor]:
-    len_loader = sum(1 for _ in loader)
-    sample_list = sorted(random.sample(range(len_loader), BACKGROUND_SIZE))
-    background_data = [
-        (pytorch_transforms(x["img"]), x["label"]) for (idx, x) in enumerate(loader) if idx in sample_list
-    ]
-    background_images, background_labels = zip(*background_data)
+    sample_list = random.sample(range(len(loader)), BACKGROUND_SIZE)
+
     return (
-        torch.from_numpy(np.array(background_images)).to(device),
-        torch.from_numpy(np.array(background_labels)).to(device),
+        torch.from_numpy(np.array([pytorch_transforms(loader[i]["img"]) for i in sample_list])).to(device),
+        torch.from_numpy(np.array([loader[i]["label"] for i in sample_list])).to(device),
     )
 
 
