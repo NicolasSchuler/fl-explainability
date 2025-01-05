@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import torch
 from flwr.common import Parameters
 from flwr_datasets import FederatedDataset
-from flwr_datasets.utils import IidPartitioner
+from flwr_datasets.partitioner import LinearPartitioner
 from flwr_datasets.visualization import plot_label_distributions
 from torch.optim import lr_scheduler
 from torch.utils.data import DataLoader
@@ -47,9 +47,17 @@ def transform_map(data):
 
 def load_fds(num_partitions: int):
     """Load fds for CIFAR10 data."""
-    partitioner = IidPartitioner(
-        num_partitions
-    )  # DirichletPartitioner(num_partitions=num_partitions, alpha=0.1, partition_by="label")
+    partitioner = LinearPartitioner(num_partitions)
+    # partitioner = PathologicalPartitioner(
+    #     num_partitions=num_partitions,
+    #     partition_by="label",
+    #     num_classes_per_partition=1,
+    #     class_assignment_mode="first-deterministic",
+    #     shuffle=False,
+    # )
+    # partitioner = IidPartitioner(
+    #     num_partitions=num_partitions
+    # )  # DirichletPartitioner(num_partitions=num_partitions, alpha=0.1, partition_by="label")
     fds = FederatedDataset(dataset="uoft-cs/cifar10", partitioners={"train": partitioner})
     return fds
 
@@ -81,14 +89,14 @@ def load_data(partition_id: int, batch_size: int, fds):
         batch_size=batch_size,
         shuffle=True,
         pin_memory=True,
-        num_workers=3,
+        num_workers=2,
     )
     testloader = DataLoader(
         partition_train_test["test"],  # pyright: ignore[reportArgumentType]
         batch_size=batch_size,
         shuffle=False,
         pin_memory=True,
-        num_workers=3,
+        num_workers=2,
     )
     return trainloader, testloader
 
@@ -120,7 +128,7 @@ def train(net, trainloader, epochs: int, device):
             running_loss += loss.item()
         if not skip_lr_sched:
             exp_lr_scheduler.step()
-    avg_trainloss = running_loss / len(trainloader)
+    avg_trainloss = running_loss / len(trainloader.dataset)
     del scaler, optimizer, exp_lr_scheduler, criterion
     return avg_trainloss
 
@@ -139,7 +147,7 @@ def test(net, testloader, device):
             loss += criterion(outputs, labels).item()
             correct += (torch.max(outputs.data, 1)[1] == labels).sum().item()
     accuracy = correct / len(testloader.dataset)
-    loss = loss / len(testloader)
+    loss = loss / len(testloader.dataset)
     del criterion
     return loss, accuracy
 
@@ -159,8 +167,7 @@ def check_shared_memory(ins):
 
 
 def remove_padding_shm(ins) -> Parameters:
-    for p in ins.parameters.tensors:
-        p = p[:-1]
+    ins.parameters.tensors = list(map(lambda e: e[:-1], ins.parameters.tensors))
     ins.parameters.tensor_type = "numpy.ndarray"
     return ins.parameters
 
@@ -169,7 +176,7 @@ def test_validation_prediction(net, valloader, device, batch_size=32):
     net.eval()
     with torch.no_grad():
         loader = valloader.with_transform(apply_transforms)
-        dataloader = DataLoader(loader, batch_size=batch_size, shuffle=True, pin_memory=True, num_workers=3)
+        dataloader = DataLoader(loader, batch_size=batch_size, shuffle=True, pin_memory=True, num_workers=2)
         preds = torch.empty(0, len(cifar10_classes), dtype=torch.float, device=device)
         labels = torch.empty(0, dtype=torch.long, device=device)
         for batch in dataloader:

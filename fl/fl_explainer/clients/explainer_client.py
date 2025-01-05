@@ -153,16 +153,15 @@ class FlowerClient(Client):
             INFO,
             f"[Client {self.partition_id}] evaluation loss: {loss:.6f}; accuracy: {accuracy:.6f}",
         )
-        del self.net
 
         # Build and return response
         status = Status(code=Code.OK, message="Success")
-        log(INFO, f"[Client {self.partition_id}] accuracy: {float(accuracy)}")
+        log(INFO, f"[Client {self.partition_id}] accuracy: {accuracy}")
         return EvaluateRes(
             status=status,
-            loss=float(loss),
+            loss=loss,
             num_examples=len(self.valloader),
-            metrics={"accuracy": float(accuracy)},
+            metrics={"accuracy": accuracy},
         )
 
     def _save_validation_results(self, val_labels, val_predictions, server_round: int):
@@ -206,19 +205,6 @@ class FlowerClient(Client):
                 params = Parameters(tensors=ray.get(ins.parameters.tensors), tensor_type="nump.ndarray")
                 del ins.parameters.tensors
                 return parameters_to_ndarrays(params)
-            case "shared_memory.numpy.ndarray":
-                from multiprocessing import shared_memory
-
-                _shm = shared_memory.SharedMemory(name=self.context.node_config["shm-params-name"], create=False)
-                params_bytes = np.ndarray(
-                    self.context.node_config["shm-params-shape"],
-                    dtype=self.context.node_config["shm-params-dtype"],
-                    buffer=_shm.buf,
-                ).tolist()
-
-                _shm.close()
-                ins.parameters = Parameters(tensors=params_bytes, tensor_type="padded.numpy.ndarray")
-                return parameters_to_ndarrays(remove_padding_shm(ins))
             case "numpy.ndarray":
                 ndarrays_original = parameters_to_ndarrays(ins.parameters)
                 return ndarrays_original
@@ -240,7 +226,6 @@ class FlowerClient(Client):
         )
 
 
-@staticmethod
 def client_fn(
     context: Context, *args, method: Optional[ClientMethods] = None, fds: Optional[FederatedDataset] = None, **kwargs
 ) -> tuple[FitRes | EvaluateRes | GetParametersRes, Context] | Client:

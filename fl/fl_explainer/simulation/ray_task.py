@@ -97,16 +97,17 @@ class RayTaskSimulator(Simulation):
             click.echo(click.style(f"Started Federated Learning Round: {server_round}", italic=True, fg="green"))
             configure_fit_res = self._configure_fit(strategy, server_round, global_params, client_mng)
             fit_res, fit_failures = self._fit_clients(configure_fit_res, client_contexts, ray_fds)
-            agg_params, _agg_metrics = self._aggregate_fit(strategy, server_round, fit_res, fit_failures)
+            agg_params, agg_metrics = self._aggregate_fit(strategy, server_round, fit_res, fit_failures)
+            click.echo(f"Aggregated Fit Metrics: {agg_metrics}")
             params, eval_res = self._evaluate(strategy, server_round, agg_params, global_params)
             global_params = params
             configure_eval_res = self._configure_evaluate_clients(
                 strategy, server_round, copy.deepcopy(global_params), client_mng
             )
             eval_res, eval_failures = self._evaluate_clients(configure_eval_res, client_contexts, ray_fds)
-            _agg_loss, _agg_metrics = self._aggregate_evaluate(strategy, server_round, eval_res, eval_failures)
+            agg_loss, agg_metrics = self._aggregate_evaluate(strategy, server_round, eval_res, eval_failures)
+            click.echo(f"Aggregated Eval Loss: {agg_loss} | Metrics: {agg_metrics}")
             click.echo(click.style(f"Finished Federated Learning Round: {server_round}", italic=True, fg="green"))
-
         self._finalize()
 
     def _configure_fit(self, strategy: Strategy, server_round: int, init_params: Parameters, client_mng: ClientManager):
@@ -134,29 +135,23 @@ class RayTaskSimulator(Simulation):
 
             # Check if parameters are going to be the same -> don't need to save multiple times in shared memory
             groups_ids = []  # grouped ids for same parameters e.g. [[1,2,3], [4,5,6]]
-            groups_params = []  # grouped parameters
             for k, g in itertools.groupby(configure_res, lambda cres: cres[1].parameters.tensors):
                 ids = [int(x[0].cid) for x in g]
                 groups_ids.append(sorted(ids))
-                groups_params.append(k)
 
             # Call the clients
             dealt_with = []  # contains index of groups_id
-
             for c, ins in configure_res:
                 id = int(c.cid)
 
                 # get index of group
                 g_id = self._get_gid(id, groups_ids)
-                if g_id in dealt_with:
-                    ins.parameters.tensor_type = "ray.store"
-                    ins.parameters.tensors = obj_lists[g_id]
-                else:
-                    ins.parameters.tensor_type = "ray.store"
+                if g_id not in dealt_with:
                     params = ray.put(ins.parameters.tensors)
                     obj_lists[g_id] = params
-                    ins.parameters.tensors = obj_lists[g_id]
                     dealt_with.append(g_id)
+                ins.parameters.tensor_type = "ray.store"
+                ins.parameters.tensors = obj_lists[g_id]
                 tasks[
                     ray.remote(max_calls=3)(self._client_fn)
                     .options(num_cpus=self._num_cpus_worker, num_gpus=self._num_gpus_worker, memory=self._memory_worker)
@@ -182,8 +177,12 @@ class RayTaskSimulator(Simulation):
                             pass
                     else:
                         pass
+                    del tasks[r]
                     del r
                     bar.update(1)
+            # assert all objects cleaned
+            assert obj_lists == {}
+            assert tasks == []
         cleanup()
         # assume no failures happened
         return results, []

@@ -94,7 +94,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                 if self.store_model:
                     save_model(net, model_path)
                 # Make sure to delete objects
-                del valloader, val_predictions, val_labels, net
+                del valloader, val_predictions, val_labels
             cleanup()
             return None
 

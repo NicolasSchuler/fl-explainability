@@ -1,32 +1,26 @@
+import collections
 import copy
 import itertools
 import multiprocessing
 import shutil
-from concurrent.futures import ProcessPoolExecutor, as_completed
-from multiprocessing import shared_memory
-from typing import Optional, Union
+from multiprocessing import Pipe, connection, shared_memory
+from typing import Dict, Optional
 
 import click
-import numpy as np
 from flwr.common import (
     Context,
-    EvaluateRes,
-    FitRes,
     Parameters,
     RecordSet,
 )
 from flwr.common.typing import UserConfig
 from flwr.server import ClientManager
-from flwr.server.client_proxy import ClientProxy
 from flwr.server.strategy import Strategy
-from flwr_datasets import FederatedDataset
 
 from fl_explainer.common import ClientMethods
+from fl_explainer.simulation.client_shm import ClientSharedMemory
 from fl_explainer.simulation.simulation import Simulation
 from fl_explainer.simulation.stubs import ClientManagerStub, ClientProxyStub
 from fl_explainer.utils import cleanup
-
-MAX_TASK_PER_CHILD = 5
 
 
 class ProcessPoolSimulatorSharedMemory(Simulation):
@@ -40,6 +34,7 @@ class ProcessPoolSimulatorSharedMemory(Simulation):
         self._server_fn = config["server_fn"]
         self._run_id = config["run_id"]
         self._server_node_id = 0
+        self.max_task_per_child = 5
 
     def run_loop(self):
         click.echo(click.style("Starting Simulation Engine", bold=True, underline=True, fg="green"))
@@ -63,30 +58,45 @@ class ProcessPoolSimulatorSharedMemory(Simulation):
             i: RecordSet(parameters_records={}, metrics_records={}, configs_records={})
             for i in range(self._num_clients)
         }
+        client_node_configs: Dict[int, UserConfig] = {
+            i: {"partition-id": i, "num-partitions": self._num_clients} for i in range(self._num_clients)
+        }
         client_configs = {i: copy.deepcopy(server_run_config) for i in range(self._num_clients)}
+        client_contexts = {
+            i: Context(self._run_id, i, client_node_configs[i], client_states[i], client_configs[i])
+            for i in range(self._num_clients)
+        }
         # Create server
-        fds = None  # load_fds(self._num_clients)
-        server = self._server_fn(server_context, fds)
+        server = self._server_fn(server_context)
         client_mng = ClientManagerStub(self._num_clients)
 
         init_params = server.strategy.initial_parameters  # type: ignore
         strategy: Strategy = server.strategy
         global_params = init_params
+        cons = [Pipe(duplex=True) for i in range(self._num_clients)]
+        actors = [ClientSharedMemory(self._client_fn, client_contexts[i], cons[i][1]) for i in range(self._num_clients)]
+        for a in actors:
+            a.start()
         # FL loop
         for server_round in range(1, self._fl_rounds + 1):
             click.echo(click.style(f"Started Federated Learning Round: {server_round}", italic=True, fg="green"))
             configure_fit_res = self._configure_fit(strategy, server_round, global_params, client_mng)
-            fit_res, fit_failures = self._fit_clients(configure_fit_res, client_states, client_configs, fds)
-            agg_params, _agg_metrics = self._aggregate_fit(strategy, server_round, fit_res, fit_failures)
+            fit_res, fit_failures = self._fit_clients(configure_fit_res, cons, actors)
+            agg_params, agg_metrics = self._aggregate_fit(strategy, server_round, fit_res, fit_failures)
+            click.echo(f"Aggregated Fit Metrics: {agg_metrics}")
             params, eval_res = self._evaluate(strategy, server_round, agg_params, global_params)
             global_params = params
             configure_eval_res = self._configure_evaluate_clients(
                 strategy, server_round, copy.deepcopy(global_params), client_mng
             )
-            eval_res, eval_failures = self._evaluate_clients(configure_eval_res, client_states, client_configs, fds)
-            _agg_loss, _agg_metrics = self._aggregate_evaluate(strategy, server_round, eval_res, eval_failures)
+            eval_res, eval_failures = self._evaluate_clients(configure_eval_res, cons, actors)
+            agg_loss, agg_metrics = self._aggregate_evaluate(strategy, server_round, eval_res, eval_failures)
+            click.echo(f"Aggregated Eval Loss: {agg_loss} | Metrics: {agg_metrics}")
             click.echo(click.style(f"Finished Federated Learning Round: {server_round}", italic=True, fg="green"))
             cleanup()
+        # close actors
+        for p, _c in cons:
+            p.send("DONE")
 
         self._finalize()
 
@@ -94,15 +104,15 @@ class ProcessPoolSimulatorSharedMemory(Simulation):
         click.echo(click.style(" >Configure Fit", italic=True, fg="green"))
         return strategy.configure_fit(server_round, init_params, client_mng)
 
-    def _fit_clients(self, configure_fit_res, client_states, client_configs, fds: FederatedDataset):
+    def _fit_clients(self, configure_fit_res, cons, actors):
         click.echo(click.style(" >Fit Clients", italic=True, fg="green"))
-        return self._call_clients(configure_fit_res, client_states, client_configs, fds, ClientMethods.FIT)
+        return self._call_clients(configure_fit_res, cons, actors, ClientMethods.FIT)
 
-    def _evaluate_clients(self, configure_eval_res, client_states, client_configs, fds: FederatedDataset):
+    def _evaluate_clients(self, configure_eval_res, cons, actors):
         click.echo(click.style(" >Evaluate Clients", italic=True, fg="green"))
-        return self._call_clients(configure_eval_res, client_states, client_configs, fds, ClientMethods.EVALUATE)
+        return self._call_clients(configure_eval_res, cons, actors, ClientMethods.EVALUATE)
 
-    def _call_clients(self, configure_res, client_states, client_configs, fds: FederatedDataset, method: ClientMethods):
+    def _call_clients(self, configure_res, cons, actors, method: ClientMethods):
         label = f"Calling {method} on Clients"
         with click.progressbar(
             length=self._num_clients,
@@ -110,71 +120,101 @@ class ProcessPoolSimulatorSharedMemory(Simulation):
             width=shutil.get_terminal_size()[0] - len(label) - 12,
             label=label,
         ) as bar:
-            with ProcessPoolExecutor(max_workers=self._num_workers, max_tasks_per_child=MAX_TASK_PER_CHILD) as p:
-                tasks = {}
-                sh_lists = {}
+            sh_lists = {}
+            # TODO: FIX_ME -> Accuracy stays wrong (maybe)
+            # Check if parameters are going to be the same -> don't need to save multiple times in shared memory
+            groups_ids = []  # grouped ids for same parameters e.g. [[1,2,3], [4,5,6]]
+            groups_params = []  # grouped parameters
+            active_queue = collections.deque([])
+            done_queue = collections.deque([])
+            waiting_queue = collections.deque([int(c.cid) for c, _ in configure_res])
+            for k, g in itertools.groupby(configure_res, lambda cres: cres[1].parameters.tensors):
+                ids = [int(x[0].cid) for x in g]
+                groups_ids.append(sorted(ids))
+                groups_params.append(k)
 
-                # Check if parameters are going to be the same -> don't need to save multiple times in shared memory
-                groups_ids = []  # grouped ids for same parameters e.g. [[1,2,3], [4,5,6]]
-                groups_params = []  # grouped parameters
-                for k, g in itertools.groupby(configure_res, lambda cres: cres[1].parameters.tensors):
-                    ids = [int(x[0].cid) for x in g]
-                    groups_ids.append(sorted(ids))
-                    groups_params.append(k)
+            dealt_with = []  # contains index of groups_id
+            results = []
+            for c, ins in configure_res:
+                id = int(c.cid)
 
-                # Call the clients
-                dealt_with = []  # contains index of groups_id
-                params_type = {}
-                for c, ins in configure_res:
-                    id = int(c.cid)
-
-                    # get index of group
-                    g_id = self._get_gid(id, groups_ids)
-                    name = f"params-gid-{g_id}"
-                    client_node_config: UserConfig = {
-                        "partition-id": id,
-                        "num-partitions": int(self._num_clients),
-                        "shm-params-name": name,
-                    }
-                    # TODO: Make context compatible with state
-                    client_context = Context(
-                        self._run_id, id, client_node_config, client_states[id], client_configs[id]
-                    )
-                    if g_id in dealt_with:
-                        # already saved shared memory instance
-                        ins.parameters.tensor_type = "shared_memory.numpy.ndarray"
-                        ins.parameters.tensors = []
-                    else:
-                        # create new shared memory https://github.com/python/cpython/issues/106939
-                        params = np.array([tensor + b"\x01" for tensor in ins.parameters.tensors])
-                        params_type[g_id] = (params.shape, params.dtype)
-                        shm = shared_memory.SharedMemory(name=name, create=True, size=params.nbytes)
-                        buf = np.ndarray(params.shape, dtype=params.dtype, buffer=shm.buf)
-                        buf[:] = params[:]
-                        ins.parameters.tensor_type = "shared_memory.numpy.ndarray"
-                        ins.parameters.tensors = []  # Don't send parameters over ipc
-                        sh_lists[g_id] = shm
-                        dealt_with.append(g_id)
-                    client_node_config["shm-params-shape"] = params_type[g_id][0]
-                    client_node_config["shm-params-dtype"] = params_type[g_id][1]
-                    tasks[p.submit(self._client_fn, client_context, method, fds, ins)] = id
-                results: list[tuple[ClientProxy, Union[FitRes, EvaluateRes]]] = []
-                dealt_with = []
-                for task in as_completed(tasks.keys()):
-                    results.append((ClientProxyStub(tasks[task]), task.result()))
-                    id = tasks[task]
-                    dealt_with.append(id)
-                    g_id = self._get_gid(id, groups_ids)
-                    if set(dealt_with) >= set(groups_ids[g_id]):
-                        if sh_lists[g_id] is not None:
-                            sh_lists[g_id].close()
-                            sh_lists[g_id].unlink()
-                            del sh_lists[g_id]
+                while len(done_queue) < self._num_clients:
+                    if (
+                        id not in active_queue
+                        and id not in done_queue
+                        and len(active_queue) < self._num_workers
+                        and len(waiting_queue) > 0
+                    ):
+                        # Process can be created
+                        # get index of group
+                        g_id = self._get_gid(id, groups_ids)
+                        if g_id in dealt_with:
+                            # already saved shared memory instance
+                            ins.parameters.tensor_type = "shared_memory.numpy.ndarray"
+                            ins.parameters.tensors = []
                         else:
-                            pass
+                            # create new shared memory https://github.com/python/cpython/issues/106939
+                            padded_params = [tensor + b"\x01" for tensor in ins.parameters.tensors]
+                            shm_name = f"ins-params-client-{id}"
+                            _shm = shared_memory.ShareableList(padded_params, name=shm_name)
+                            ins.parameters.tensor_type = "shared_memory.numpy.ndarray"
+                            ins.parameters.tensors = []  # Don't send parameters over ipc
+                            sh_lists[g_id] = _shm
+                            dealt_with.append(g_id)
+
+                        # Send Method
+                        cons[id][0].send(method)
+                        cons[id][0].send((sh_lists[g_id].shm.name, ins))
+                        # Actor now working
+                        active_queue.append(id)
+                        # Remove from waiting queue
+                        waiting_queue.popleft()
+                        # iterate over next actor
+                        continue
+                    if len(waiting_queue) == 0 or len(active_queue) == self._num_workers:
+                        # Enough Actors are working waiting for result
+                        currently_active_cons = [cons[id][0] for id in active_queue]
+                        for con in connection.wait(currently_active_cons):
+                            # get id
+                            id_in_queue = currently_active_cons.index(con)
+                            id = active_queue[id_in_queue]
+                            msg = con.recv()
+                            match method:
+                                case ClientMethods.FIT | ClientMethods.GET_PARAMETERS:
+                                    padded_params_shm = shared_memory.ShareableList(name=msg)
+                                    p = Parameters(
+                                        tensors=copy.deepcopy(padded_params), tensor_type="padded.numpy.ndarray"
+                                    )
+                                    for e in p.tensors:
+                                        e = e[:-1]
+                                    p.tensor_type = "numpy.ndarray"
+                                    res = con.recv()
+                                    res.parameters = p
+                                    padded_params_shm.shm.close()
+                                    con.send("DELETE")
+                                    results.append((ClientProxyStub(id), res))
+                                case ClientMethods.EVALUATE:
+                                    results.append((ClientProxyStub(id), msg))
+                                case _:
+                                    raise ValueError
+                            # remove from active_queue
+                            active_queue.remove(id)
+                            # add to done_queue
+                            done_queue.append(id)
+                            # remove shared memory objects if necessary
+                            g_id = self._get_gid(id, groups_ids)
+                            if set(done_queue) >= set(groups_ids[g_id]):
+                                if sh_lists[g_id] is not None:
+                                    sh_lists[g_id].shm.close()
+                                    sh_lists[g_id].shm.unlink()
+                                    del sh_lists[g_id]
+                                else:
+                                    pass
+                            else:
+                                pass
+                            bar.update(1)
                     else:
-                        pass
-                    bar.update(1)
+                        break
         cleanup()
         # assume no failures happened
         return results, []

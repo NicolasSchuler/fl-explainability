@@ -166,7 +166,7 @@ class Central(Strategy):
         log(INFO, f"[Round {server_round}] Global Model Execution Finished")
 
         # Make sure to delete objects
-        del valloader, val_predictions, val_labels, self.model
+        del valloader, val_predictions, val_labels
         cleanup()
         metrics: Dict[str, Scalar] = {"validation_loss": float(val_loss)}
         return float(train_loss), metrics

@@ -1,3 +1,4 @@
+import collections
 import copy
 import itertools
 import shutil
@@ -25,6 +26,8 @@ from fl_explainer.simulation.stubs import ClientManagerStub, ClientProxyStub
 from fl_explainer.task import load_fds
 from fl_explainer.utils import cleanup
 
+BIG_NUMBER = 10000
+
 
 class RayActorSimulator(Simulation):
     def __init__(self, config: dict):
@@ -48,12 +51,11 @@ class RayActorSimulator(Simulation):
         ray.init(
             address=config["kwargs"]["ray_address"],
             num_cpus=self._num_cpus_total,
-            num_gpus=self._num_gpus_total,
+            num_gpus=1,
             include_dashboard=config["kwargs"]["ray_dashboard"],
             dashboard_host=config["kwargs"]["ray_dashboard_host"],
             dashboard_port=config["kwargs"]["ray_dashboard_port"],
             namespace=self._ray_namespace,
-            resources={"Custom": self._num_workers},
         )
 
     def run_loop(self):
@@ -95,31 +97,27 @@ class RayActorSimulator(Simulation):
         strategy: Strategy = server.strategy
         global_params = init_params
 
-        actor_pool = ray.util.ActorPool(
-            [
-                ClientActor.options(
-                    name=f"client-{i}",
-                    namespace=self._ray_namespace,
-                    num_cpus=self._num_cpus_worker,
-                    num_gpus=self._num_gpus_worker,
-                    resources={"Custom": 1},
-                ).remote(self._client_fn, client_contexts[i], fds=ray_fds)
-                for i in range(self._num_clients)
-            ]
-        )
+        actors = {
+            i: ClientActor.options(name=f"client-{i}", namespace=self._ray_namespace, num_gpus=1 / BIG_NUMBER).remote(
+                self._client_fn, client_contexts[i], fds=ray_fds
+            )
+            for i in range(self._num_clients)
+        }
         # FL loop
         for server_round in range(1, self._fl_rounds + 1):
             click.echo(click.style(f"Started Federated Learning Round: {server_round}", italic=True, fg="green"))
             configure_fit_res = self._configure_fit(strategy, server_round, global_params, client_mng)
-            fit_res, fit_failures = self._fit_clients(actor_pool, configure_fit_res)
-            agg_params, _agg_metrics = self._aggregate_fit(strategy, server_round, fit_res, fit_failures)
+            fit_res, fit_failures = self._fit_clients(actors, configure_fit_res)
+            agg_params, agg_metrics = self._aggregate_fit(strategy, server_round, fit_res, fit_failures)
+            click.echo(f"Aggregated Fit Metrics: {agg_metrics}")
             params, eval_res = self._evaluate(strategy, server_round, agg_params, global_params)
             global_params = params
             configure_eval_res = self._configure_evaluate_clients(
                 strategy, server_round, copy.deepcopy(global_params), client_mng
             )
-            eval_res, eval_failures = self._evaluate_clients(actor_pool, configure_eval_res)
-            _agg_loss, _agg_metrics = self._aggregate_evaluate(strategy, server_round, eval_res, eval_failures)
+            eval_res, eval_failures = self._evaluate_clients(actors, configure_eval_res)
+            agg_loss, agg_metrics = self._aggregate_evaluate(strategy, server_round, eval_res, eval_failures)
+            click.echo(f"Aggregated Eval Loss: {agg_loss} | Metrics: {agg_metrics}")
             click.echo(click.style(f"Finished Federated Learning Round: {server_round}", italic=True, fg="green"))
 
         self._finalize()
@@ -150,6 +148,10 @@ class RayActorSimulator(Simulation):
             # Check if parameters are going to be the same -> don't need to save multiple times in shared memory
             groups_ids = []  # grouped ids for same parameters e.g. [[1,2,3], [4,5,6]]
             groups_params = []  # grouped parameters
+            active_queue = collections.deque([])
+            done_queue = collections.deque([])
+            waiting_queue = collections.deque([int(c.cid) for c, _ in configure_res])
+            results: list[tuple[ClientProxy, Union[FitRes, EvaluateRes, GetParametersRes]]] = []
             for k, g in itertools.groupby(configure_res, lambda cres: cres[1].parameters.tensors):
                 ids = [int(x[0].cid) for x in g]
                 groups_ids.append(sorted(ids))
@@ -160,53 +162,64 @@ class RayActorSimulator(Simulation):
             for c, ins in configure_res:
                 id = int(c.cid)
 
-                # get index of group
-                g_id = self._get_gid(id, groups_ids)
-                if g_id in dealt_with:
-                    ins.parameters.tensor_type = "ray.store"
-                    ins.parameters.tensors = obj_lists[g_id]
-                else:
-                    ins.parameters.tensor_type = "ray.store"
-                    params = ray.put(ins.parameters.tensors)
-                    obj_lists[g_id] = params
-                    ins.parameters.tensors = obj_lists[g_id]
-                    dealt_with.append(g_id)
-                match method:
-                    case ClientMethods.FIT:
-                        tasks[actors[id].fit.remote(ins)] = id
-                    case ClientMethods.EVALUATE:
-                        tasks[actors[id].evaluate.remote(ins)] = id
-                    case ClientMethods.GET_PARAMETERS:
-                        tasks[actors[id].get_parameters.remote(ins)] = id
-                    case _:
-                        raise ValueError("Method should be FIT, EVALUATE, or GET_PARAMETERS")
-
-            results: list[tuple[ClientProxy, Union[FitRes, EvaluateRes, GetParametersRes]]] = []
-            dealt_with = []
-            remaining_refs = list(tasks.keys())
-            while remaining_refs:
-                ready_refs, remaining_refs = ray.wait(remaining_refs, num_returns=1, timeout=None)
-                for r in ready_refs:
-                    result = ray.get(r)
-                    results.append((ClientProxyStub(tasks[r]), result))
-                    id = tasks[r]
-
-                    # Free resources -> So that other actors get a chance working
-                    # actors[id].kill()
-                    print(dir(actors[id]))
-                    dealt_with.append(id)
-                    g_id = self._get_gid(id, groups_ids)
-                    if set(dealt_with) >= set(groups_ids[g_id]):
-                        if obj_lists[g_id] is not None:
-                            # cleanup parameters
-                            ray.internal.free([obj_lists[g_id]])
-                            del obj_lists[g_id]
+                while len(done_queue) < self._num_clients:
+                    if (
+                        id not in active_queue
+                        and id not in done_queue
+                        and len(active_queue) < self._num_workers
+                        and len(waiting_queue) > 0
+                    ):
+                        # get index of group
+                        g_id = self._get_gid(id, groups_ids)
+                        if g_id in dealt_with:
+                            ins.parameters.tensor_type = "ray.store"
+                            ins.parameters.tensors = obj_lists[g_id]
                         else:
-                            pass
+                            ins.parameters.tensor_type = "ray.store"
+                            params = ray.put(ins.parameters.tensors)
+                            obj_lists[g_id] = params
+                            ins.parameters.tensors = obj_lists[g_id]
+                            dealt_with.append(g_id)
+                        match method:
+                            case ClientMethods.FIT:
+                                tasks[actors[id].fit.remote(ins)] = id
+                            case ClientMethods.EVALUATE:
+                                tasks[actors[id].evaluate.remote(ins)] = id
+                            case ClientMethods.GET_PARAMETERS:
+                                tasks[actors[id].get_parameters.remote(ins)] = id
+                            case _:
+                                raise ValueError("Method should be FIT, EVALUATE, or GET_PARAMETERS")
+                        active_queue.append(id)
+                        waiting_queue.remove(id)
+                        continue
+                    if len(waiting_queue) == 0 or len(active_queue) == self._num_workers:
+                        # Just waiting to be finished or waiting to be free spot available for new worker
+                        remaining_refs = [k for k, v in tasks.items() if v in active_queue]
+                        # Just get first result -> then try to get other actors working
+                        ready_refs, remaining_refs = ray.wait(remaining_refs, num_returns=1, timeout=None)
+                        for r in ready_refs:
+                            result = ray.get(r)
+                            results.append((ClientProxyStub(tasks[r]), result))
+                            id = tasks[r]
+
+                            done_queue.append(id)
+                            active_queue.remove(id)
+
+                            g_id = self._get_gid(id, groups_ids)
+                            if set(done_queue) >= set(groups_ids[g_id]):
+                                if obj_lists[g_id] is not None:
+                                    # cleanup parameters
+                                    ray.internal.free([obj_lists[g_id]])
+                                    del obj_lists[g_id]
+                                else:
+                                    pass
+                            else:
+                                pass
+                            del tasks[r]
+                            del r
+                            bar.update(1)
                     else:
-                        pass
-                    del r
-                    bar.update(1)
+                        break
         cleanup()
         # assume no failures happened
         return results, []
