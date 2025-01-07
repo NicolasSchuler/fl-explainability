@@ -15,3 +15,5 @@ experiment--1
 collage.py
 comparison.qmd
 *_files/
+dist/
+.~lock.*

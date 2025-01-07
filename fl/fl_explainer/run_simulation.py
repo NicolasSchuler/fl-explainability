@@ -2,7 +2,7 @@ import importlib
 import os
 import pprint
 import signal
-import tomllib
+import sys
 import uuid
 from multiprocessing import active_children, cpu_count, set_start_method
 from pathlib import Path
@@ -16,6 +16,11 @@ from fl_explainer.simulation.process_pool import ProcessPoolSimulator
 from fl_explainer.simulation.process_pool_shm import ProcessPoolSimulatorSharedMemory
 from fl_explainer.simulation.ray_actor import RayActorSimulator
 from fl_explainer.simulation.ray_task import RayTaskSimulator
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
 
 
 @click.command()
@@ -275,7 +280,8 @@ def validate_config(kwargs, pyproject):
 
         num_workers = max(1, min(num_workers_cpu, num_workers_gpu))
         config["num_workers"] = int(num_workers)
-    click.echo(f"According to the configuration, will use {config["num_workers"]} number of workers")
+    num_workers = config["num_workers"]
+    click.echo(f"According to the configuration, will use {num_workers} number of workers")
     if not kwargs["run_id"]:
         config["run_id"] = uuid.uuid4()
 

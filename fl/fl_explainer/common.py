@@ -1,4 +1,5 @@
-from enum import StrEnum, unique
+import sys
+from enum import unique
 
 from fl_explainer.exceptions import ExplainerNotImplemented, ExplainerUnsupported
 from fl_explainer.xai.methods import (
@@ -26,6 +27,11 @@ from fl_explainer.xai.methods import (
     calc_pytorch_hirescam,
     calc_shap_gradient_exaplainer,
 )
+
+if sys.version_info >= (3, 11):
+    from enum import StrEnum
+else:
+    from strenum import StrEnum
 
 
 @unique
