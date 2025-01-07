@@ -17,7 +17,7 @@ from flwr.common import (
 from flwr.server import ServerAppComponents, ServerConfig
 from flwr.server.client_manager import ClientManager
 from flwr.server.client_proxy import ClientProxy
-from flwr.server.strategy import FedAvg, Strategy
+from flwr.server.strategy import FedProx, Strategy
 
 from fl_explainer.common import ExplainerMethods, ExplainerMetrics
 from fl_explainer.constants import RESULT_PATH
@@ -170,7 +170,10 @@ def explainer_server_fn(context: Context, fds=None):
     ndarrays = get_weights(get_model())
     parameters = ndarrays_to_parameters(ndarrays)
 
-    ExplainerStrategy = generate_explainer_strategy(FedAvg)
+    # FedProx
+    proximal_mu = context.run_config.pop("proximal_mu", None)
+
+    ExplainerStrategy = generate_explainer_strategy(FedProx)
     strategy = ExplainerStrategy(
         context=context,
         model_fn=get_model,
@@ -183,6 +186,7 @@ def explainer_server_fn(context: Context, fds=None):
         explainer_methods_kwargs=explainer_methods_kwargs,
         explainer_metrics=explainer_metrics,
         explainer_metrics_kwargs=explainer_metrics_kwargs,
+        proximal_mu=proximal_mu,
         fds=fds,
     )  # type: ignore
     config = ServerConfig(num_rounds=num_rounds, round_timeout=None)
