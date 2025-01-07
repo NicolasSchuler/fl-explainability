@@ -2,7 +2,6 @@ import collections
 import copy
 import itertools
 import multiprocessing
-import shutil
 from multiprocessing import Pipe, connection, shared_memory
 from typing import Dict, Optional
 
@@ -15,6 +14,7 @@ from flwr.common import (
 from flwr.common.typing import UserConfig
 from flwr.server import ClientManager
 from flwr.server.strategy import Strategy
+from tqdm import tqdm
 
 from fl_explainer.common import ClientMethods
 from fl_explainer.simulation.client_shm import ClientSharedMemory
@@ -113,25 +113,17 @@ class ProcessPoolSimulatorSharedMemory(Simulation):
         return self._call_clients(configure_eval_res, cons, actors, ClientMethods.EVALUATE)
 
     def _call_clients(self, configure_res, cons, actors, method: ClientMethods):
-        label = f"Calling {method} on Clients"
-        with click.progressbar(
-            length=self._num_clients,
-            show_pos=True,
-            width=shutil.get_terminal_size()[0] - len(label) - 12,
-            label=label,
-        ) as bar:
+        with tqdm(total=self._num_clients, desc=f"Calling {method} on Clients", leave=True, unit="Client") as bar:
             sh_lists = {}
             # TODO: FIX_ME -> Accuracy stays wrong (maybe)
             # Check if parameters are going to be the same -> don't need to save multiple times in shared memory
             groups_ids = []  # grouped ids for same parameters e.g. [[1,2,3], [4,5,6]]
-            groups_params = []  # grouped parameters
             active_queue = collections.deque([])
             done_queue = collections.deque([])
             waiting_queue = collections.deque([int(c.cid) for c, _ in configure_res])
             for k, g in itertools.groupby(configure_res, lambda cres: cres[1].parameters.tensors):
                 ids = [int(x[0].cid) for x in g]
                 groups_ids.append(sorted(ids))
-                groups_params.append(k)
 
             dealt_with = []  # contains index of groups_id
             results = []
@@ -168,7 +160,8 @@ class ProcessPoolSimulatorSharedMemory(Simulation):
                         # Actor now working
                         active_queue.append(id)
                         # Remove from waiting queue
-                        waiting_queue.popleft()
+                        _id = waiting_queue.popleft()
+                        assert id == _id
                         # iterate over next actor
                         continue
                     if len(waiting_queue) == 0 or len(active_queue) == self._num_workers:
@@ -215,6 +208,12 @@ class ProcessPoolSimulatorSharedMemory(Simulation):
                             bar.update(1)
                     else:
                         break
+            # assert all objects cleaned
+            assert len(done_queue) == self._num_clients
+            assert len(active_queue) == 0
+            assert len(waiting_queue) == 0
+
+            assert sh_lists == {}
         cleanup()
         # assume no failures happened
         return results, []

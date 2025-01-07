@@ -1,7 +1,6 @@
 import collections
 import copy
 import itertools
-import shutil
 from typing import Dict, Optional, Union
 
 import click
@@ -18,6 +17,7 @@ from flwr.common.typing import UserConfig
 from flwr.server import ClientManager
 from flwr.server.client_proxy import ClientProxy
 from flwr.server.strategy import Strategy
+from tqdm import tqdm
 
 from fl_explainer.common import ClientMethods
 from fl_explainer.simulation.client_actor import ClientActor
@@ -135,13 +135,7 @@ class RayActorSimulator(Simulation):
         return self._call_clients(actors, configure_eval_res, ClientMethods.EVALUATE)
 
     def _call_clients(self, actors, configure_res, method: ClientMethods):
-        label = f"Calling {method} on Clients"
-        with click.progressbar(
-            length=self._num_clients,
-            show_pos=True,
-            width=shutil.get_terminal_size()[0] - len(label) - 12,
-            label=label,
-        ) as bar:
+        with tqdm(total=self._num_clients, desc=f"Calling {method} on Clients", leave=True, unit="Client") as bar:
             tasks = {}
             obj_lists = {}
 
@@ -171,15 +165,12 @@ class RayActorSimulator(Simulation):
                     ):
                         # get index of group
                         g_id = self._get_gid(id, groups_ids)
-                        if g_id in dealt_with:
-                            ins.parameters.tensor_type = "ray.store"
-                            ins.parameters.tensors = obj_lists[g_id]
-                        else:
-                            ins.parameters.tensor_type = "ray.store"
+                        if g_id not in dealt_with:
                             params = ray.put(ins.parameters.tensors)
                             obj_lists[g_id] = params
-                            ins.parameters.tensors = obj_lists[g_id]
                             dealt_with.append(g_id)
+                        ins.parameters.tensor_type = "ray.store"
+                        ins.parameters.tensors = obj_lists[g_id]
                         match method:
                             case ClientMethods.FIT:
                                 tasks[actors[id].fit.remote(ins)] = id
@@ -220,6 +211,9 @@ class RayActorSimulator(Simulation):
                             bar.update(1)
                     else:
                         break
+            # assert all objects cleaned
+            assert obj_lists == {}
+            assert tasks == {}
         cleanup()
         # assume no failures happened
         return results, []

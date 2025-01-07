@@ -98,7 +98,15 @@ class FlowerClient(Client):
         model_path = Path(RESULT_PATH / f"local.client.{self.partition_id}.round.{server_round}.model.pth")
         params = self._get_params(ins)
         set_weights(self.net, params)
-        train_loss = train(self.net, self.trainloader, self.local_epochs, self.device)
+
+        if "semaphore" in self.context.node_config:
+            self.context.node_config["semaphore"].acquire()
+            train_loss = train(self.net, self.trainloader, self.local_epochs, self.device)
+            self.context.node_config["semaphore"].release()
+            self.context.node_config.pop("semaphore")
+        else:
+            train_loss = train(self.net, self.trainloader, self.local_epochs, self.device)
+
         ndarrays_updated = get_weights(self.net)
         parameters_updated = ndarrays_to_parameters(ndarrays_updated)
         valloader = load_validation_data(self.fds)

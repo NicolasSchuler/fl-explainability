@@ -4,7 +4,7 @@ import pprint
 import signal
 import tomllib
 import uuid
-from multiprocessing import active_children, cpu_count
+from multiprocessing import active_children, cpu_count, set_start_method
 from pathlib import Path
 
 import click
@@ -83,6 +83,8 @@ from fl_explainer.simulation.ray_task import RayTaskSimulator
 def simulation(**kwargs):
     """This script runs a federated learning simulation"""
     click.echo("Reading configuration")
+    # Set multiprocessing start method
+    set_start_method("spawn")
     # Set number of MP Threads
     os.environ["OMP_NUM_THREADS"] = str(kwargs["num_threads"])
     os.environ["OPENBLAS_NUM_THREADS"] = str(kwargs["num_threads"])

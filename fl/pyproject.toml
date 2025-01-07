@@ -39,14 +39,15 @@ dependencies = [
   "ray[all]>=2.40.0",
   "quantus",
   "pyarrow>=17.0.0",
+  "tqdm>=4.67.1",
 ]
 
 [tool.uv]
 dev-dependencies = [
-    "guppy3>=3.1.5",
-    "py-spy>=0.4.0",
-    "ruff>=0.8.4",
-    "scalene>=1.5.49",
+  "guppy3>=3.1.5",
+  "py-spy>=0.4.0",
+  "ruff>=0.8.4",
+  "scalene>=1.5.49",
 ]
 
 [tool.uv.sources]
@@ -72,7 +73,7 @@ fraction-fit = 1.0
 local-epochs = 1
 fraction-evaluate = 1.0
 min-available-clients = 10
-batch-size = 128
+batch-size = 256
 save-client-model = false
 save-global-model = false
 store-client-explanations = true

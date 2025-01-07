@@ -1,9 +1,8 @@
 import copy
 import itertools
 import multiprocessing
-import shutil
 from concurrent.futures import ProcessPoolExecutor
-from multiprocessing import connection, shared_memory
+from multiprocessing import Semaphore, connection, shared_memory
 from typing import Dict, Optional, Union
 
 import click
@@ -18,9 +17,10 @@ from flwr.common.typing import UserConfig
 from flwr.server import ClientManager
 from flwr.server.client_proxy import ClientProxy
 from flwr.server.strategy import Strategy
+from tqdm import tqdm
 
 from fl_explainer.common import ClientMethods
-from fl_explainer.simulation.client_shm import ClientSharedMemory
+from fl_explainer.simulation.client_shm import fire_and_retrieve, initializer
 from fl_explainer.simulation.simulation import Simulation
 from fl_explainer.simulation.stubs import ClientManagerStub, ClientProxyStub
 from fl_explainer.task import load_fds
@@ -43,7 +43,6 @@ class ProcessPoolSimulator(Simulation):
 
     def run_loop(self):
         click.echo(click.style("Starting Simulation Engine", bold=True, underline=True, fg="green"))
-        multiprocessing.set_start_method("spawn")
         # Create server context
         server_node_config = {}
         server_state = RecordSet(parameters_records={}, metrics_records={}, configs_records={})
@@ -111,14 +110,14 @@ class ProcessPoolSimulator(Simulation):
         return self._call_clients(configure_eval_res, client_contexts, ClientMethods.EVALUATE)
 
     def _call_clients(self, configure_res, contexts, method: ClientMethods):
-        label = f"Calling {method} on Clients"
-        with click.progressbar(
-            length=self._num_clients,
-            show_pos=True,
-            width=shutil.get_terminal_size()[0] - len(label) - 12,
-            label=label,
-        ) as bar:
-            with ProcessPoolExecutor(max_workers=self._num_workers, max_tasks_per_child=MAX_TASK_PER_CHILD) as p:
+        with tqdm(total=self._num_clients, desc=f"Calling {method} on Clients", leave=True, unit="Client") as bar:
+            sem = Semaphore(5)
+            with ProcessPoolExecutor(
+                max_workers=self._num_workers,
+                max_tasks_per_child=MAX_TASK_PER_CHILD,
+                initializer=initializer,
+                initargs=[sem],
+            ) as p:
                 tasks = {}
                 cons = {i: multiprocessing.Pipe(duplex=True) for i in range(self._num_clients)}
                 # Check if parameters are going to be the same -> don't need to save multiple times in shared memory
@@ -144,9 +143,7 @@ class ProcessPoolSimulator(Simulation):
                         groups_params[g_id] = _shm
                         dealt_with.append(g_id)
                     ins.parameters = Parameters(tensors=[], tensor_type="padded.numpy.ndarray")
-                    tasks[
-                        p.submit(ClientSharedMemory.fire_and_retrieve, self._client_fn, contexts[id], cons[id][1], id)
-                    ] = id
+                    tasks[p.submit(fire_and_retrieve, self._client_fn, contexts[id], cons[id][1], id)] = id
                     cons[id][0].send(method)
                     cons[id][0].send((groups_params[g_id].shm.name, ins))
                 # iterate over connections to retrieve results
@@ -202,6 +199,8 @@ class ProcessPoolSimulator(Simulation):
                 assert all(t.result() for t in tasks.keys())
                 # delete connections and tasks
                 del cons, tasks
+                # del semaphore
+                del sem
         cleanup()
         # assume no failures happened
         return results, []

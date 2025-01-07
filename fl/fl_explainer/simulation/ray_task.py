@@ -1,6 +1,5 @@
 import copy
 import itertools
-import shutil
 from typing import Dict, Optional, Union
 
 import click
@@ -17,6 +16,7 @@ from flwr.server import ClientManager
 from flwr.server.client_proxy import ClientProxy
 from flwr.server.strategy import Strategy
 from flwr_datasets import FederatedDataset
+from tqdm import tqdm
 
 from fl_explainer.common import ClientMethods
 from fl_explainer.simulation.simulation import Simulation
@@ -43,6 +43,7 @@ class RayTaskSimulator(Simulation):
         self._run_id = config["kwargs"]["run_id"]
         self._server_node_id = 0
         self._ray_namespace = config["kwargs"]["ray_namespace"]
+        self._ray_max_calls = 3
 
         ray.init(
             address=config["kwargs"]["ray_address"],
@@ -123,21 +124,15 @@ class RayTaskSimulator(Simulation):
         return self._call_clients(configure_eval_res, contexts, fds, ClientMethods.EVALUATE)
 
     def _call_clients(self, configure_res, contexts, fds: FederatedDataset, method: ClientMethods):
-        label = f"Calling {method} on Clients"
-        with click.progressbar(
-            length=self._num_clients,
-            show_pos=True,
-            width=shutil.get_terminal_size()[0] - len(label) - 12,
-            label=label,
-        ) as bar:
+        with tqdm(total=self._num_clients, desc=f"Calling {method} on Clients", leave=True, unit="Client") as bar:
             tasks = {}
             obj_lists = {}
 
             # Check if parameters are going to be the same -> don't need to save multiple times in shared memory
             groups_ids = []  # grouped ids for same parameters e.g. [[1,2,3], [4,5,6]]
-            for k, g in itertools.groupby(configure_res, lambda cres: cres[1].parameters.tensors):
+            for _k, g in itertools.groupby(configure_res, lambda cres: cres[1].parameters.tensors):
                 ids = [int(x[0].cid) for x in g]
-                groups_ids.append(sorted(ids))
+                groups_ids.append(ids)
 
             # Call the clients
             dealt_with = []  # contains index of groups_id
@@ -153,7 +148,7 @@ class RayTaskSimulator(Simulation):
                 ins.parameters.tensor_type = "ray.store"
                 ins.parameters.tensors = obj_lists[g_id]
                 tasks[
-                    ray.remote(max_calls=3)(self._client_fn)
+                    ray.remote(max_calls=self._ray_max_calls)(self._client_fn)
                     .options(num_cpus=self._num_cpus_worker, num_gpus=self._num_gpus_worker, memory=self._memory_worker)
                     .remote(contexts[id], ins, method=method, fds=fds)
                 ] = id
@@ -182,7 +177,7 @@ class RayTaskSimulator(Simulation):
                     bar.update(1)
             # assert all objects cleaned
             assert obj_lists == {}
-            assert tasks == []
+            assert tasks == {}
         cleanup()
         # assume no failures happened
         return results, []

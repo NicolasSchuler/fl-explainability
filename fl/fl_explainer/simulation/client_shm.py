@@ -1,12 +1,15 @@
+from logging import ERROR
 from multiprocessing import Process, shared_memory
 from multiprocessing.connection import Connection
 
 from click import Context
 from flwr.client import Client
-from flwr.common import EvaluateIns, EvaluateRes, FitIns, FitRes, GetParametersIns, GetParametersRes, Parameters
+from flwr.common import EvaluateIns, EvaluateRes, FitIns, FitRes, GetParametersIns, GetParametersRes, Parameters, log
 
 from fl_explainer.common import ClientMethods
 from fl_explainer.utils import cleanup
+
+sem = None  # Global Semaphore object
 
 
 class ClientSharedMemory(Client, Process):
@@ -51,22 +54,13 @@ class ClientSharedMemory(Client, Process):
                     _shm.shm.close()
                     _shm.shm.unlink()
                 case "CONTEXT":
+                    # Remove Semaphore if available, before sharing context again
+                    self.client.context.node_config.pop("semaphore", None)
                     self.con.send((self.id, (self.client.context)))
                 case "DONE":
                     self.con.send((self.id, ("DONE")))
                     self.con.close()
                     break
-
-    @staticmethod
-    def fire_and_retrieve(client_fn, context, con, id):
-        try:
-            client = ClientSharedMemory(client_fn, context, con, id)
-            client.run()
-            del client
-            cleanup()
-            return True
-        except Exception:
-            return False
 
     def _read_shared_mem(self):
         params_shm_name, ins = self.con.recv()
@@ -87,3 +81,26 @@ class ClientSharedMemory(Client, Process):
         res_params_shm = shared_memory.ShareableList(padded_params, name=res_params_shm_name)
         self.con.send((self.id, (res_params_shm_name, res)))
         return res_params_shm
+
+
+def fire_and_retrieve(client_fn, context, con, id):
+    try:
+        # Get global semaphore
+        global sem
+        # Add to context
+        context.node_config["semaphore"] = sem
+        client = ClientSharedMemory(client_fn, context, con, id)
+        client.run()
+        del client
+        cleanup()
+        return True
+    except Exception as e:
+        log(ERROR, f"Something went wrong in Child Process: {e}")
+        return False
+
+
+def initializer(semaphore):
+    """Initializes the global Semaphore"""
+    global sem
+
+    sem = semaphore

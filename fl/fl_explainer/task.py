@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import torch
 from flwr.common import Parameters
 from flwr_datasets import FederatedDataset
-from flwr_datasets.partitioner import LinearPartitioner
+from flwr_datasets.partitioner import NaturalIdPartitioner
 from flwr_datasets.visualization import plot_label_distributions
 from torch.optim import lr_scheduler
 from torch.utils.data import DataLoader
@@ -47,7 +47,11 @@ def transform_map(data):
 
 def load_fds(num_partitions: int):
     """Load fds for CIFAR10 data."""
-    partitioner = LinearPartitioner(num_partitions)
+    partitioner = NaturalIdPartitioner(partition_by="label")
+    # partitioner = ExponentialPartitioner(num_partitions)
+    # partitioner = SquarePartitioner(num_partitions)
+    # partitioner = ShardPartitioner(num_partitions, partition_by="label", shuffle=False, shard_size=32)
+    # partitioner = LinearPartitioner(num_partitions)
     # partitioner = PathologicalPartitioner(
     #     num_partitions=num_partitions,
     #     partition_by="label",
