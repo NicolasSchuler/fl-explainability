@@ -1,6 +1,7 @@
+import multiprocessing
 from logging import DEBUG, INFO
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, cast
 
 import numpy as np
 import ray
@@ -100,10 +101,11 @@ class FlowerClient(Client):
         set_weights(self.net, params)
 
         if "semaphore" in self.context.node_config:
-            self.context.node_config["semaphore"].acquire()
+            semaphore = self.context.node_config.pop("semaphore")
+            assert isinstance(semaphore, multiprocessing.synchronize.Semaphore)
+            semaphore.acquire()  # type: ignore
             train_loss = train(self.net, self.trainloader, self.local_epochs, self.device)
-            self.context.node_config["semaphore"].release()
-            self.context.node_config.pop("semaphore")
+            semaphore.release()  # type: ignore
         else:
             train_loss = train(self.net, self.trainloader, self.local_epochs, self.device)
 
@@ -210,7 +212,10 @@ class FlowerClient(Client):
             case "padded.numpy.ndarray":
                 return parameters_to_ndarrays(remove_padding_shm(ins))
             case "ray.store":
-                params = Parameters(tensors=ray.get(ins.parameters.tensors), tensor_type="nump.ndarray")
+                params = Parameters(
+                    tensors=cast(list[bytes], ray.get(cast(ray.ObjectRef, ins.parameters.tensors))),
+                    tensor_type="nump.ndarray",
+                )
                 del ins.parameters.tensors
                 return parameters_to_ndarrays(params)
             case "numpy.ndarray":
@@ -248,10 +253,8 @@ def client_fn(
         model_fn=get_model,
     ).to_client()
     if method is None:
-        # Ray Actor -> flwr compatible
         return client
     else:
-        # Ray Task
         res = None
         match method:
             case ClientMethods.FIT:

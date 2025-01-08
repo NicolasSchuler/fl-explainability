@@ -3,7 +3,7 @@ import itertools
 import multiprocessing
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import Semaphore, connection, shared_memory
-from typing import Dict, Optional, Union
+from typing import Dict, Optional, Union, cast
 
 import click
 from flwr.common import (
@@ -110,18 +110,18 @@ class ProcessPoolSimulator(Simulation):
         return self._call_clients(configure_eval_res, client_contexts, ClientMethods.EVALUATE)
 
     def _call_clients(self, configure_res, contexts, method: ClientMethods):
-        with tqdm(total=self._num_clients, desc=f"Calling {method} on Clients", leave=True, unit="Client") as bar:
+        with tqdm(total=len(configure_res), desc=f"Calling {method} on Clients", leave=True, unit="Client") as bar:
             sem = Semaphore(5)
             with ProcessPoolExecutor(
                 max_workers=self._num_workers,
                 max_tasks_per_child=MAX_TASK_PER_CHILD,
                 initializer=initializer,
-                initargs=[sem],
+                initargs=(sem,),
             ) as p:
                 tasks = {}
                 cons = {i: multiprocessing.Pipe(duplex=True) for i in range(self._num_clients)}
                 # Check if parameters are going to be the same -> don't need to save multiple times in shared memory
-                groups_ids = []  # grouped ids for same parameters e.g. [[1,2,3], [4,5,6]]
+                groups_ids: list[list[int]] = []  # grouped ids for same parameters e.g. [[1,2,3], [4,5,6]]
                 groups_params = {}  # grouped parameters
                 for k, g in itertools.groupby(configure_res, lambda cres: cres[1].parameters.tensors):
                     ids = [int(x[0].cid) for x in g]
@@ -148,16 +148,19 @@ class ProcessPoolSimulator(Simulation):
                     cons[id][0].send((groups_params[g_id].shm.name, ins))
                 # iterate over connections to retrieve results
                 results: list[tuple[ClientProxy, Union[FitRes, EvaluateRes]]] = []
-                cons_parent = [cons[id][0] for id in range(self._num_clients)]
+                cons_parent = [cons[id][0] for id in tasks.values()]
                 dealt_with = []
-                while len(dealt_with) < self._num_clients:
+                while set(dealt_with) < set(tasks.values()):
                     for con in connection.wait(cons_parent):
+                        con = cast(connection.Connection, con)
                         id, msg = con.recv()
                         match method:
                             case ClientMethods.FIT | ClientMethods.GET_PARAMETERS:
                                 name = msg[0]
                                 padded_params_shm = shared_memory.ShareableList(name=name)
-                                p = Parameters(tensors=padded_params_shm, tensor_type="padded.numpy.ndarray")
+                                p = Parameters(
+                                    tensors=cast(list[bytes], padded_params_shm), tensor_type="padded.numpy.ndarray"
+                                )
                                 # close shared memory instance
                                 p.tensors = list(map(lambda e: e[:-1], p.tensors))
                                 p.tensor_type = "numpy.ndarray"
@@ -179,8 +182,12 @@ class ProcessPoolSimulator(Simulation):
                         con.close()
                         cons_parent.remove(con)
                         dealt_with.append(id)
-                        # remove shared memory objects if necessary
-                        g_id = self._get_gid(id, groups_ids)
+                        # Remove shared memory objects if necessary
+                        try:
+                            g_id = cast(int, self._get_gid(id, groups_ids))
+                        except ValueError as e:
+                            click.echo(e, err=True)
+                            exit(-1)
                         if set(dealt_with) >= set(groups_ids[g_id]):
                             if groups_params[g_id] is not None:
                                 groups_params[g_id].shm.close()
@@ -199,19 +206,19 @@ class ProcessPoolSimulator(Simulation):
                 assert all(t.result() for t in tasks.keys())
                 # delete connections and tasks
                 del cons, tasks
-                # del semaphore
+                # delete semaphore
                 del sem
         cleanup()
         # assume no failures happened
         return results, []
 
-    def _get_gid(self, id, group_ids):
+    def _get_gid(self, id, group_ids) -> int | ValueError:
         for idx, group in enumerate(group_ids):
             if id in group:
                 return idx
             else:
                 continue
-        return ValueError
+        raise ValueError(f"g_id not found for given id[{id}] in group_ids: {group_ids}")
 
     def _aggregate_fit(self, strategy: Strategy, server_round, results, failures):
         click.echo(click.style(" > Aggregate Fit", italic=True, fg="green"))

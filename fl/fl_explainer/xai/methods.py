@@ -1,6 +1,6 @@
 import random
 from logging import DEBUG
-from typing import Any, Tuple
+from typing import Any, Optional, Tuple
 
 import numpy as np
 import shap
@@ -69,9 +69,12 @@ def _generate_background_images(loader, device) -> Tuple[torch.Tensor, torch.Ten
     )
 
 
-def _reconcile_test_images(loader, x_batch=None, y_batch=None, device="cpu"):
+def _reconcile_test_images(
+    loader, x_batch: Optional[torch.Tensor] = None, y_batch: Optional[torch.Tensor] = None, device="cpu"
+):
     if loader is None:
-        assert all(v is not None for v in [x_batch, y_batch])
+        assert x_batch is not None and y_batch is not None
+        assert isinstance(x_batch, torch.Tensor) and isinstance(y_batch, torch.Tensor)
         return (x_batch.to(device).requires_grad_(), y_batch.to(device))
     else:
         return _generate_test_images(loader, device)
@@ -79,7 +82,8 @@ def _reconcile_test_images(loader, x_batch=None, y_batch=None, device="cpu"):
 
 def _reconcile_background_images(loader, background_images=None, background_labels=None, device="cpu"):
     if loader is None:
-        assert all(v is not None for v in [background_images, background_labels])
+        assert background_images is not None and background_labels is not None
+        assert isinstance(background_images, torch.Tensor) and isinstance(background_labels, torch.Tensor)
         return (background_images.to(device), background_labels.to(device))
     else:
         return _generate_background_images(loader, device)
@@ -105,7 +109,7 @@ def calc_shap_deepexplainer(
         # num_samples X input_shape X num_model_outputs
         shap_values = e.shap_values(test_images)
     predictions = net(test_images).detach().cpu().numpy()
-    log(DEBUG, f"SHAP-VALUES: {shap_values.shape}")
+    log(DEBUG, f"SHAP-VALUES: {shap_values.shape}")  # type: ignore
     # num_samples X num_model_outputs X Input shape (w,h,c)
     attribution = np.transpose(shap_values, axes=(0, 4, 2, 3, 1))
     test_images_formatted = np.swapaxes(np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2)
@@ -138,7 +142,7 @@ def calc_shap_gradient_exaplainer(
         # num_samples X input_shape X num_model_outputs
         shap_values = e.shap_values(test_images)
     predictions = net(test_images).detach().cpu().numpy()
-    log(DEBUG, f"SHAP-VALUES: {shap_values.shape}")
+    log(DEBUG, f"SHAP-VALUES: {shap_values.shape}")  # type: ignore
     # num_samples X num_model_outputs X Input shape (w,h,c)
     attribution = np.transpose(shap_values, axes=(0, 4, 2, 3, 1))
     test_images_formatted = np.swapaxes(np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2)
@@ -676,7 +680,7 @@ def calc_pytorch_gradcam_full(
     with torch.enable_grad():
         with FullGrad(model=net, target_layers=[]) as cam:
             targets = [ClassifierOutputTarget(test_labels[i]) for i in range(len(test_labels))]
-            attribution = cam(test_images, targets=targets)
+            attribution = cam(test_images, targets=targets)  # type:ignore
             predictions = cam.outputs
     if return_raw:
         return test_images, attribution, targets

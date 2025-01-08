@@ -54,7 +54,7 @@ explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
         "nr_runs": N_PERTURB_SAMPLES,
         "subset_size": 32,
         "perturb_baseline": "black",
-        "similarity_func": quantus.similarity_func.correlation_pearson,
+        "similarity_func": quantus.correlation_pearson,
         "abs": False,
         "return_aggregate": False,
         "normalise": True,
@@ -75,8 +75,8 @@ explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
         "upper_bound": 0.8,
         "norm_numerator": quantus.norm_func.l2_norm,
         "norm_denominator": quantus.norm_func.fro_norm,
-        "perturb_func": quantus.perturb_func.uniform_noise,
-        "similarity_func": quantus.similarity_func.difference,
+        "perturb_func": quantus.uniform_noise,
+        "similarity_func": quantus.difference,
         "normalise": True,
     },
     ExplainerMetrics.QUANTUS_FAITHFULNESS_REGION_PERTURBATION: {
@@ -91,19 +91,19 @@ explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
         "perturb_std": 0.2,
         "normalise": True,
         "perturb_mean": 0.01,
-        "norm_numerator": quantus.similarity_func.distance_euclidean,
-        "norm_denominator": quantus.similarity_func.distance_euclidean,
+        "norm_numerator": quantus.distance_euclidean,
+        "norm_denominator": quantus.distance_euclidean,
     },
     ExplainerMetrics.QUANTUS_FAITHFULNESS_ESTIMATE: {
         "features_in_step": 1,
         "normalise": True,
-        "similarity_func": quantus.similarity_func.correlation_pearson,
+        "similarity_func": quantus.correlation_pearson,
         "perturb_baseline": "black",
     },
     ExplainerMetrics.QUANTUS_FAITHFULNESS_ROAD: {
         "noise": 0.01,
         "perturb_func": partial(
-            quantus.perturb_func.baseline_replacement_by_indices, perturb_baseline=0, indexed_axes=np.arange(0, 3)
+            quantus.baseline_replacement_by_indices, perturb_baseline=0, indexed_axes=np.arange(0, 3).tolist()
         ),
         "percentages": list(range(1, 100, 1)),
         "normalise": True,
@@ -120,7 +120,7 @@ explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
         "normalise": True,
     },
     ExplainerMetrics.QUANTUS_RANDOMISATION_MPRT: {
-        "similarity_func": quantus.similarity_func.correlation_spearman,
+        "similarity_func": quantus.correlation_spearman,
         "normalise": True,
     },
     ExplainerMetrics.CAPTUM_INFIDELITY: {

@@ -1,6 +1,7 @@
 from logging import ERROR
 from multiprocessing import Process, shared_memory
 from multiprocessing.connection import Connection
+from typing import Optional, cast
 
 from click import Context
 from flwr.client import Client
@@ -19,15 +20,18 @@ class ClientSharedMemory(Client, Process):
         self.client_fn = client_fn
         self.context = context
         self.id = id
-        self.client = None
+        self.client: Optional[Client] = None
 
     def fit(self, ins: FitIns) -> FitRes:
+        assert self.client is not None
         return self.client.fit(ins)
 
     def evaluate(self, ins: EvaluateIns) -> EvaluateRes:
+        assert self.client is not None
         return self.client.evaluate(ins)
 
     def get_parameters(self, ins: GetParametersIns) -> GetParametersRes:
+        assert self.client is not None
         return self.client.get_parameters(ins)
 
     def run(self):
@@ -55,8 +59,11 @@ class ClientSharedMemory(Client, Process):
                     _shm.shm.unlink()
                 case "CONTEXT":
                     # Remove Semaphore if available, before sharing context again
-                    self.client.context.node_config.pop("semaphore", None)
-                    self.con.send((self.id, (self.client.context)))
+                    # assert self.client is not None
+                    # assert hasattr(self.client, "context")
+                    # assert type(self.client.context) is Context  # type: ignore
+                    self.client.context.node_config.pop("semaphore", None)  # type: ignore
+                    self.con.send((self.id, (self.client.context)))  # type: ignore
                 case "DONE":
                     self.con.send((self.id, ("DONE")))
                     self.con.close()
@@ -67,7 +74,7 @@ class ClientSharedMemory(Client, Process):
         from multiprocessing import shared_memory
 
         params_shm = shared_memory.ShareableList(name=params_shm_name)
-        ins.parameters = Parameters(tensors=params_shm, tensor_type="padded.numpy.ndarray")
+        ins.parameters = Parameters(tensors=cast(list[bytes], params_shm), tensor_type="padded.numpy.ndarray")
 
         ins.parameters.tensors = list(map(lambda e: e[:-1], ins.parameters.tensors))
         ins.parameters.tensor_type = "numpy.ndarray"

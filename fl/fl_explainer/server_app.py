@@ -1,4 +1,3 @@
-# Create ServerApp
 from flwr.server import ServerApp
 
 from fl_explainer.strategies.explainer import explainer_server_fn

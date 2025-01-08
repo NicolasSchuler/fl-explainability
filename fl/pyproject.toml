@@ -41,6 +41,8 @@ dependencies = [
   "quantus",
   "pyarrow>=17.0.0",
   "tqdm>=4.67.1",
+  "altair>=5.5.0",
+  "vl-convert-python>=1.7.0",
 ]
 keywords = ["federated-learning", "xai"]
 

@@ -49,8 +49,6 @@ class Metric:
             raise ValueError("Inputs type not expected")
 
     def _explainer_func_callable(self, model: torch.nn.Module, inputs, targets, **kwargs):
-        # TODO: Only AttributionExplanation are supported for now.
-        cleanup()
         inputs_ = None
         targets_ = None
         if isinstance(inputs, torch.Tensor):
@@ -327,7 +325,7 @@ class Metric:
                 x = torch.from_numpy(x_batch).to(self.device).requires_grad_(True)
                 y = torch.from_numpy(y_batch).to(self.device)
                 a = torch.from_numpy(attribution).to(self.device)
-                score, iterations = measure.compute_batch(x, a, y, IAUC=False, DAUC=False)["IROF"]
+                score, iterations = measure.compute_batch(x, a, y, IAUC=False, DAUC=False)["IROF"]  # type:ignore
                 iterations_np = torch.stack(iterations).detach().cpu().numpy()
                 result = {"score": score.detach().cpu().numpy(), "iterations": iterations_np}
             case ExplainerMetrics.IAUC:
@@ -350,7 +348,7 @@ class Metric:
                 x = torch.from_numpy(x_batch).to(self.device).requires_grad_(True)
                 y = torch.from_numpy(y_batch).to(self.device)
                 a = torch.from_numpy(attribution).to(self.device)
-                score, iterations = measure.compute_batch(x, a, y, IROF=False, DAUC=False)["IAUC"]
+                score, iterations = measure.compute_batch(x, a, y, IROF=False, DAUC=False)["IAUC"]  # type:ignore
                 iterations_np = torch.stack(iterations).detach().cpu().numpy()
                 result = {"score": score.detach().cpu().numpy(), "iterations": iterations_np}
             case ExplainerMetrics.DAUC:
@@ -373,7 +371,7 @@ class Metric:
                 x = torch.from_numpy(x_batch).to(self.device).requires_grad_(True)
                 y = torch.from_numpy(y_batch).to(self.device)
                 a = torch.from_numpy(attribution).to(self.device)
-                score, iterations = measure.compute_batch(x, a, y, IAUC=False, IROF=False)["DAUC"]
+                score, iterations = measure.compute_batch(x, a, y, IAUC=False, IROF=False)["DAUC"]  # type:ignore
                 iterations_np = torch.stack(iterations).detach().cpu().numpy()
                 result = {"score": score.detach().cpu().numpy(), "iterations": iterations_np}
             case ExplainerMetrics.CAPTUM_ATTACK_COMPARATOR:

@@ -163,7 +163,11 @@ class RayTaskSimulator(Simulation):
                     id = tasks[r]
                     contexts[id] = new_context
                     dealt_with.append(id)
-                    g_id = self._get_gid(id, groups_ids)
+                    try:
+                        g_id = self._get_gid(id, groups_ids)
+                    except ValueError as e:
+                        click.echo(e, err=True)
+                        exit(-1)
                     if set(dealt_with) >= set(groups_ids[g_id]):
                         if obj_lists[g_id] is not None:
                             ray.internal.free([obj_lists[g_id]])
@@ -188,7 +192,7 @@ class RayTaskSimulator(Simulation):
                 return idx
             else:
                 continue
-        return ValueError
+        raise ValueError(f"g_id not found for given id[{id}] in group_ids: {group_ids}")
 
     def _aggregate_fit(self, strategy: Strategy, server_round, results, failures):
         click.echo(click.style(" > Aggregate Fit", italic=True, fg="green"))
