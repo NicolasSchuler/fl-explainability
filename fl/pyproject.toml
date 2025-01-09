@@ -97,7 +97,14 @@ save-client-model = false
 save-global-model = false
 store-client-explanations = true
 store-global-explanations = true
+# FedProx
 proximal_mu = 1.0
+# FedOpt
+beta_1 = 0.9
+beta_2 = 0.99
+eta = 0.01
+tau = 0.001
+eta_l = 0.03162
 
 [tool.flwr.federations]
 default = "local-simulation"

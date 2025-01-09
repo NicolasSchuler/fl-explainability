@@ -17,7 +17,7 @@ from flwr.common import (
 from flwr.server import ServerAppComponents, ServerConfig
 from flwr.server.client_manager import ClientManager
 from flwr.server.client_proxy import ClientProxy
-from flwr.server.strategy import FedProx, Strategy
+from flwr.server.strategy import FedOpt, Strategy
 
 from fl_explainer.common import ExplainerMethods, ExplainerMetrics
 from fl_explainer.constants import RESULT_PATH
@@ -171,9 +171,16 @@ def explainer_server_fn(context: Context, fds=None):
     parameters = ndarrays_to_parameters(ndarrays)
 
     # FedProx
-    proximal_mu = context.run_config.pop("proximal_mu", None)
+    # proximal_mu = context.run_config.pop("proximal_mu", None)
 
-    ExplainerStrategy = generate_explainer_strategy(FedProx)
+    # FedOpt
+    beta_1 = float(context.run_config["beta_1"])
+    beta_2 = float(context.run_config["beta_2"])
+    eta = float(context.run_config["eta"])
+    tau = float(context.run_config["tau"])
+    eta_l = float(context.run_config["eta_l"])
+
+    ExplainerStrategy = generate_explainer_strategy(FedOpt)
     strategy = ExplainerStrategy(
         context=context,
         model_fn=get_model,
@@ -186,7 +193,12 @@ def explainer_server_fn(context: Context, fds=None):
         explainer_methods_kwargs=explainer_methods_kwargs,
         explainer_metrics=explainer_metrics,
         explainer_metrics_kwargs=explainer_metrics_kwargs,
-        proximal_mu=proximal_mu,
+        # proximal_mu=proximal_mu,
+        beta_1=beta_1,
+        beta_2=beta_2,
+        eta=eta,
+        tau=tau,
+        eta_l=eta_l,
         fds=fds,
     )  # type: ignore
     config = ServerConfig(num_rounds=num_rounds, round_timeout=None)
