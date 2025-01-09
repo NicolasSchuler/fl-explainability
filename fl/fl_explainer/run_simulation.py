@@ -52,6 +52,18 @@ else:
     default=cpu_count(),
     help="Set number of threads for torch, OMP_NUM_THREADS, MKL_NUM_THREADS, OPENBLAS_NUM_THREADS",
 )
+@click.option(
+    "--max-concurrency-training",
+    type=int,
+    default=5,
+    help="Sets the number of maximum Clients calling concurrently train. Note: Only process-pool backend is currently supported for this",
+)
+@click.option(
+    "--max-tasks-per-child",
+    type=int,
+    default=None,
+    help="Maximum number of calls a worker process can execute before it gets replaced by a fresh one. Applicable for ray-task and process pool backend. Set to a low number e.g., 1 if memory leakage is a problem. Defaults to 1 for ray-task and infinity for process-pool",
+)
 @click.option("--num-cpus-worker", type=int, help="Number of CPUs each worker can utilize")
 @click.option("--num-gpus-worker", type=float, help="Number of GPUs each worker can utilize")
 @click.option("--max-memory-total", type=int, help="Total maximum memory to be utilized")
@@ -113,6 +125,9 @@ def simulation(**kwargs):
 
     backend = kwargs.pop("backend")
     if backend == "ray-task":
+        if click.get_current_context().get_parameter_source("max_concurrency_training") == ParameterSource.COMMANDLINE:
+            click.echo("--max-concurrency-training is not supported in RayTask Engine -> ignoring", err=True)
+
         click.echo("Ray-Task Simulation Engine has been chosen")
         sim = RayTaskSimulator(config)
         sim.run_loop()
@@ -134,6 +149,7 @@ def simulation(**kwargs):
         click.echo("Backend not known!", err=True)
         exit(-1)
     click.echo("Simulation Finished!")
+    exit(0)
 
 
 def validate_config(kwargs, pyproject):

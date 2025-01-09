@@ -59,9 +59,9 @@ class ClientSharedMemory(Client, Process):
                     _shm.shm.unlink()
                 case "CONTEXT":
                     # Remove Semaphore if available, before sharing context again
-                    # assert self.client is not None
-                    # assert hasattr(self.client, "context")
-                    # assert type(self.client.context) is Context  # type: ignore
+                    assert self.client is not None
+                    assert hasattr(self.client, "context")
+                    assert hasattr(self.client.context, "node_config")
                     self.client.context.node_config.pop("semaphore", None)  # type: ignore
                     self.con.send((self.id, (self.client.context)))  # type: ignore
                 case "DONE":

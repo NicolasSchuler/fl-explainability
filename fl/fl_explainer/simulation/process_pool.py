@@ -26,8 +26,6 @@ from fl_explainer.simulation.stubs import ClientManagerStub, ClientProxyStub
 from fl_explainer.task import load_fds
 from fl_explainer.utils import cleanup
 
-MAX_TASK_PER_CHILD = 5
-
 
 class ProcessPoolSimulator(Simulation):
     def __init__(self, config: dict):
@@ -39,6 +37,8 @@ class ProcessPoolSimulator(Simulation):
         self._client_fn = config["client_fn"]
         self._server_fn = config["server_fn"]
         self._run_id = config["run_id"]
+        self._max_concurrency_training = config["kwargs"]["max_concurrency_training"]
+        self._max_tasks_per_child = config["kwargs"]["max_tasks_per_child"]
         self._server_node_id = 0
 
     def run_loop(self):
@@ -111,10 +111,10 @@ class ProcessPoolSimulator(Simulation):
 
     def _call_clients(self, configure_res, contexts, method: ClientMethods):
         with tqdm(total=len(configure_res), desc=f"Calling {method} on Clients", leave=True, unit="Client") as bar:
-            sem = Semaphore(5)
+            sem = Semaphore(self._max_concurrency_training)
             with ProcessPoolExecutor(
                 max_workers=self._num_workers,
-                max_tasks_per_child=MAX_TASK_PER_CHILD,
+                max_tasks_per_child=self._max_tasks_per_child,
                 initializer=initializer,
                 initargs=(sem,),
             ) as p:
@@ -242,4 +242,3 @@ class ProcessPoolSimulator(Simulation):
 
     def _finalize(self):
         click.echo(click.style("Shutdown Simulation Engine", bold=True, underline=True))
-        exit(0)

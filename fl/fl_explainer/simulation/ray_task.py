@@ -38,13 +38,14 @@ class RayTaskSimulator(Simulation):
         self._num_workers = config["num_workers"]
         self._max_memory_total = config["max_memory_total"]
         self._memory_worker = config["kwargs"]["max_memory_worker"] * 1024 * 1024
+        self._max_tasks_per_child = config["kwargs"]["max_tasks_per_child"]
+        if self._max_tasks_per_child is None:
+            self._max_tasks_per_child = 1
         self._client_fn = config["client_fn"]
         self._server_fn = config["server_fn"]
         self._run_id = config["kwargs"]["run_id"]
-        self._server_node_id = 0
         self._ray_namespace = config["kwargs"]["ray_namespace"]
-        self._ray_max_calls = 3
-
+        self._server_node_id = 0
         ray.init(
             address=config["kwargs"]["ray_address"],
             num_cpus=self._num_cpus_total,
@@ -124,7 +125,7 @@ class RayTaskSimulator(Simulation):
         return self._call_clients(configure_eval_res, contexts, fds, ClientMethods.EVALUATE)
 
     def _call_clients(self, configure_res, contexts, fds: FederatedDataset, method: ClientMethods):
-        with tqdm(total=self._num_clients, desc=f"Calling {method} on Clients", leave=True, unit="Client") as bar:
+        with tqdm(total=len(configure_res), desc=f"Calling {method} on Clients", leave=True, unit="Client") as bar:
             tasks = {}
             obj_lists = {}
 
@@ -148,7 +149,7 @@ class RayTaskSimulator(Simulation):
                 ins.parameters.tensor_type = "ray.store"
                 ins.parameters.tensors = obj_lists[g_id]
                 tasks[
-                    ray.remote(max_calls=self._ray_max_calls)(self._client_fn)
+                    ray.remote(max_calls=self._max_tasks_per_child)(self._client_fn)
                     .options(num_cpus=self._num_cpus_worker, num_gpus=self._num_gpus_worker, memory=self._memory_worker)
                     .remote(contexts[id], ins, method=method, fds=fds)
                 ] = id
