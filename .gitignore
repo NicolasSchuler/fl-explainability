@@ -17,3 +17,6 @@ comparison.qmd
 *_files/
 dist/
 .~lock.*
+# Remove large files
+fl/results/**
+analysis/**
