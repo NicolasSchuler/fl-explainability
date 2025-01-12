@@ -56,7 +56,7 @@ keywords = [
 fl = "fl_explainer.run_simulation:simulation"
 
 [tool.uv]
-repository = "https://gitlab.kit.edu/Nicolas.Schuler/fl"
+# repository = "https://gitlab.kit.edu/Nicolas.Schuler/fl"
 dev-dependencies = [
   "guppy3>=3.1.5",
   "py-spy>=0.4.0",
