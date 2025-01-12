@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-BASE_PATH = Path(os.getcwd() + "results")
+BASE_PATH = Path(os.getcwd()) / "results"
 SEED = 28467
 BACKGROUND_SIZE = 50
 LR = 0.001

@@ -1,6 +1,15 @@
+import logging
+import os
+import random
 import sys
+import warnings
 from enum import unique
 
+import numpy as np
+import torch
+from torch.backends import cudnn
+
+from fl_explainer.constants import SEED
 from fl_explainer.exceptions import ExplainerNotImplemented, ExplainerUnsupported
 from fl_explainer.xai.methods import (
     calc_captum_deconvolution,
@@ -245,3 +254,27 @@ class StrategyMethods(StrEnum):
     AGGREGATE_FIT = "aggregate_fit"
     CONFIGURE_EVALUATE = "configure_evaluate"
     AGGREGATE_EVALUATE = "aggregate_evaluate"
+
+
+def init():
+    # Seeding RGs
+    random.seed(SEED)
+    torch.manual_seed(SEED)
+    np.random.seed(SEED)
+
+    # Set torch precision
+    torch.set_float32_matmul_precision("high")
+
+    # Optimize Convolution Layers
+    cudnn.benchmark = True
+
+    # Deactivate debug APIs
+    torch.autograd.set_detect_anomaly(False)
+    torch.autograd.profiler.profile(enabled=False)
+
+    logger = logging.getLogger("flwr")
+    logger.setLevel(logging.INFO)
+    os.environ["RAY_DEDUP_LOGS"] = "1"
+
+    # ignore depreaction warning from shap `np.inexact` or `np.floating`
+    warnings.filterwarnings("ignore", category=DeprecationWarning)

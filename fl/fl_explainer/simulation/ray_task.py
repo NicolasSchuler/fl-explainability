@@ -66,6 +66,7 @@ class RayTaskSimulator(Simulation):
         server_state = RecordSet(parameters_records={}, metrics_records={}, configs_records={})
         server_run_config = {**self._config["pyproject"]["tool"]["flwr"]["app"]["config"]}
         server_run_config["num-server-rounds"] = self._fl_rounds
+        server_run_config["partitioner"] = self._partitioner
 
         server_context = Context(
             run_id=self._run_id,

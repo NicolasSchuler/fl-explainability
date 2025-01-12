@@ -1,3 +1,4 @@
+import copy
 import importlib
 import json
 import os
@@ -15,6 +16,7 @@ import torch
 from click.core import ParameterSource
 from flwr.common import configure
 
+from fl_explainer.common import init
 from fl_explainer.constants import BASE_PATH
 from fl_explainer.simulation.process_pool import ProcessPoolSimulator
 from fl_explainer.simulation.ray_task import RayTaskSimulator
@@ -89,7 +91,7 @@ else:
 @click.option(
     "--ray-namespace", type=str, default="flwr-simulation", help="Namespace for Ray Cluster that is going to be used"
 )
-@click.option("--run-id", type=str, help="ID for the current run. Defaults to generated UUID4")
+@click.option("--run-id", type=str, required=True, help="ID for the current run. Defaults to generated UUID4")
 @click.option(
     "--print-config",
     type=bool,
@@ -101,7 +103,6 @@ else:
     type=click.Choice(
         ["IID", "Dirichlet", "Natural", "Exponential", "Square", "Shard", "Linear", "Pathological", "InnerDirichlet"]
     ),
-    default="IID",
     required=True,
     help="Partitioner to be used for data partitioning",
 )
@@ -123,7 +124,6 @@ else:
         ]
     ),
     required=True,
-    default="FedAvg",
 )
 @click.argument("client_fn", nargs=1, type=str)
 @click.argument("server_fn", nargs=1, type=str)
@@ -133,6 +133,8 @@ def simulation(**kwargs):
     click.echo("Reading configuration")
     # Set multiprocessing start method
     set_start_method("spawn")
+    # Init Libraries
+    init()
     # Set number of MP Threads
     os.environ["OMP_NUM_THREADS"] = str(kwargs["num_threads"])
     os.environ["OPENBLAS_NUM_THREADS"] = str(kwargs["num_threads"])
@@ -153,6 +155,8 @@ def simulation(**kwargs):
 
     config = validate_config(kwargs, pyproject)
     write_config(config)
+    set_logging(config["run_id"])
+
     if config["kwargs"]["print_config"]:
         click.echo(click.style("Configuration to be used: ", fg="green"))
         click.echo(pprint.pformat(config))
@@ -327,20 +331,29 @@ def validate_config(kwargs, pyproject):
     num_workers = config["num_workers"]
     click.echo(f"According to the configuration, will use {num_workers} number of workers")
     if not kwargs["run_id"]:
-        config["run_id"] = uuid.uuid4()
-        set_logging(config["run_id"])
+        config["run_id"] = str(uuid.uuid4())
+    else:
+        config["run_id"] = kwargs["run_id"]
 
     # Data Partitioner alpha
     config["alpha"] = pyproject["tool"]["flwr"]["app"]["config"]["alpha"]
 
     config["kwargs"] = kwargs
     config["pyproject"] = pyproject
+
+    # Create Experiment directory
+    (BASE_PATH / f"experiment-{config["run_id"]}").mkdir(parents=True, exist_ok=True)
+
     return config
 
 
 def write_config(config):
+    config_cp = copy.copy(config)
+    # remove unpickable functions
+    config_cp.pop("client_fn")
+    config_cp.pop("server_fn")
     with open(BASE_PATH / f"experiment-{config["run_id"]}/config.json", "w") as fp:
-        json.dump(config, fp)
+        fp.write(json.dumps(config_cp, indent=4, sort_keys=True))
 
 
 def set_logging(run_id):
