@@ -117,7 +117,7 @@ else:
             "FedAdam",
             "FedAvgAndroid",
             "FedAvgM",
-            "FedMeadian",
+            "FedMedian",
             "FedTrimmedAvg",
             "FedYogi",
             "Krum",
