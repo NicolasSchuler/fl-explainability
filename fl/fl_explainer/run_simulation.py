@@ -1,9 +1,11 @@
 import importlib
+import json
 import os
 import pprint
 import signal
 import sys
 import uuid
+from datetime import datetime
 from multiprocessing import active_children, cpu_count, set_start_method
 from pathlib import Path
 
@@ -11,7 +13,9 @@ import click
 import psutil
 import torch
 from click.core import ParameterSource
+from flwr.common import configure
 
+from fl_explainer.constants import BASE_PATH
 from fl_explainer.simulation.process_pool import ProcessPoolSimulator
 from fl_explainer.simulation.ray_task import RayTaskSimulator
 
@@ -92,6 +96,35 @@ else:
     default=False,
     help="Prints the parsed configuration at the beginning of the simulation",
 )
+@click.option(
+    "--partitioner",
+    type=click.Choice(
+        ["IID", "Dirichlet", "Natural", "Exponential", "Square", "Shard", "Linear", "Pathological", "InnerDirichlet"]
+    ),
+    default="IID",
+    required=True,
+    help="Partitioner to be used for data partitioning",
+)
+@click.option(
+    "--fl-algorithm",
+    type=click.Choice(
+        [
+            "FedAvg",
+            "FedProx",
+            "FedOpt",
+            "FedAdagrad",
+            "FedAdam",
+            "FedAvgAndroid",
+            "FedAvgM",
+            "FedMeadian",
+            "FedTrimmedAvg",
+            "FedYogi",
+            "Krum",
+        ]
+    ),
+    required=True,
+    default="FedAvg",
+)
 @click.argument("client_fn", nargs=1, type=str)
 @click.argument("server_fn", nargs=1, type=str)
 @click.argument("federation", nargs=1, type=str, required=False)
@@ -119,6 +152,7 @@ def simulation(**kwargs):
         exit(-1)
 
     config = validate_config(kwargs, pyproject)
+    write_config(config)
     if config["kwargs"]["print_config"]:
         click.echo(click.style("Configuration to be used: ", fg="green"))
         click.echo(pprint.pformat(config))
@@ -168,7 +202,7 @@ def validate_config(kwargs, pyproject):
 
     if kwargs["overwrite_app_config"]:
         try:
-            pyproject["tool"]["flwr"]["app"]["config"].update(kwargs.pop("overwrite_app_config"))
+            pyproject["tool"]["flwr"]["app"]["config"].update(json.loads(kwargs.pop("overwrite_app_config")))
         except Exception:
             click.echo("Something went wrong while overwriting the app config!", err=True)
             exit(-1)
@@ -199,7 +233,7 @@ def validate_config(kwargs, pyproject):
     if kwargs["overwrite_federation_config"]:
         try:
             pyproject["tool"]["flwr"]["federations"][config["federation"]].update(
-                kwargs.pop("overwrite_federation_config")
+                json.loads(kwargs.pop("overwrite_federation_config"))
             )
         except Exception:
             click.echo("Something went wrong while overwriting the federation config", err=True)
@@ -294,10 +328,32 @@ def validate_config(kwargs, pyproject):
     click.echo(f"According to the configuration, will use {num_workers} number of workers")
     if not kwargs["run_id"]:
         config["run_id"] = uuid.uuid4()
+        set_logging(config["run_id"])
+
+    # Data Partitioner alpha
+    config["alpha"] = pyproject["tool"]["flwr"]["app"]["config"]["alpha"]
 
     config["kwargs"] = kwargs
     config["pyproject"] = pyproject
     return config
+
+
+def write_config(config):
+    with open(BASE_PATH / f"experiment-{config["run_id"]}/config.json", "w") as fp:
+        json.dump(config, fp)
+
+
+def set_logging(run_id):
+    # Logging to file
+    log_prefix = datetime.now().strftime("%d-%m-%Y %H-%M-%S")
+
+    log_path = BASE_PATH / f"experiment-{run_id}/logs"
+
+    # Create log folder if none existent
+    log_path.mkdir(parents=True, exist_ok=True)
+
+    # Set log path
+    configure(identifier="FL-Experiment", filename=str(log_path / f"{log_prefix}.log"))
 
 
 if __name__ == "__main__":

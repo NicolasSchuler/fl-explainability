@@ -1,5 +1,4 @@
 from logging import DEBUG, INFO
-from pathlib import Path
 from typing import Callable, Dict, List, Type, Union
 
 import numpy as np
@@ -17,10 +16,23 @@ from flwr.common import (
 from flwr.server import ServerAppComponents, ServerConfig
 from flwr.server.client_manager import ClientManager
 from flwr.server.client_proxy import ClientProxy
-from flwr.server.strategy import FedOpt, Strategy
+from flwr.server.strategy import (
+    FedAdagrad,
+    FedAdam,
+    FedAvg,
+    FedAvgAndroid,
+    FedAvgM,
+    FedMedian,
+    FedOpt,
+    FedProx,
+    FedTrimmedAvg,
+    FedYogi,
+    Krum,
+    Strategy,
+)
 
 from fl_explainer.common import ExplainerMethods, ExplainerMetrics
-from fl_explainer.constants import RESULT_PATH
+from fl_explainer.constants import BASE_PATH
 from fl_explainer.metrics.metrics import Metric
 from fl_explainer.models import get_model
 from fl_explainer.settings import (
@@ -56,11 +68,14 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             self.device: torch.device = kwargs.pop("device")
             self.number_partitions: Union[int, None] = None
             self.fds = kwargs.pop("fds")
+            self.run_id = self.context.run_id
+            self.partitioner = str(self.context.run_config["partitioner"])
+            self.alpha = float(self.context.run_config["alpha"])
             super().__init__(*pos_args, **kwargs)
 
         def evaluate(self, server_round, parameters):
             log(INFO, f"[ROUND {server_round}] Evaluate Global Model")
-            model_path = Path(RESULT_PATH / f"global.round.{server_round}.model.pth")
+            model_path = BASE_PATH / f"experiment-{self.run_id}/global.round.{server_round}.model.pth"
             parameters_ndarrays = parameters_to_ndarrays(parameters)
             # Don't evaluate first two rounds
             if server_round > 1:
@@ -71,7 +86,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                 num_clients = int(self.context.state.configs_records["config"]["num-clients"])  # pyright: ignore[reportArgumentType]
                 # Start evaluation on validation set
                 if self.fds is None:
-                    self.fds = load_fds(num_clients)
+                    self.fds = load_fds(num_clients, partitioner_str=self.partitioner, alpha=self.alpha)
                 valloader = load_validation_data(self.fds)
                 val_labels, val_predictions = test_validation_prediction(net, valloader, self.device, self.batch_size)
                 self._save_validation_results(val_labels, val_predictions, server_round)
@@ -82,7 +97,9 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                         log(INFO, f"[Global] evaluate, explanation with: {method}, in Round {server_round}")
                         explainer = Explainer.create_explainer(method, **self.explainer_methods_kwargs.get(method, {}))
                         if self.store_explanations:
-                            explanation_path = RESULT_PATH / f"global.round.{server_round}.{method}"
+                            explanation_path = (
+                                BASE_PATH / f"experiment-{self.run_id}/global.round.{server_round}.{method}"
+                            )
                             explanation = explainer.explain(net, valloader, self.device, timeit=True)
                             explanation.save(explanation_path, True)
                         if self.explainer_metrics:
@@ -131,7 +148,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
 
         def _save_validation_results(self, val_labels, val_predictions, server_round):
             np.savez_compressed(
-                RESULT_PATH / f"global.round.{server_round}.validation",
+                BASE_PATH / f"experiment-{self.run_id}/global.round.{server_round}.validation",
                 val_labels=val_labels,
                 val_predictions=val_predictions,
             )
@@ -151,7 +168,8 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                 f"[Global] metric={metric}, in Round {server_round}, Result: {metric_result}",
             )
             metric_instance.save_last(
-                RESULT_PATH / f"global.round.{server_round}.{metric}.{explainer._get_explainer_method()}",
+                BASE_PATH
+                / f"experiment-{self.run_id}/global.round.{server_round}.{metric}.{explainer._get_explainer_method()}",
             )
             del metric_instance
 
@@ -159,7 +177,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
 
 
 @staticmethod
-def explainer_server_fn(context: Context, fds=None):
+def explainer_server_fn(context: Context, fds=None, algorithm: str = "FedAvg"):
     # Read from config
     num_rounds = int(context.run_config["num-server-rounds"])
     fraction_fit = float(context.run_config["fraction-fit"])
@@ -170,17 +188,57 @@ def explainer_server_fn(context: Context, fds=None):
     ndarrays = get_weights(get_model())
     parameters = ndarrays_to_parameters(ndarrays)
 
-    # FedProx
-    # proximal_mu = context.run_config.pop("proximal_mu", None)
+    config = {}
+    base_strategy = None
+    match algorithm:
+        case "FedAvg":
+            base_strategy = FedAvg
+        case "FedProx":
+            base_strategy = FedProx
+            config["proximal_mu"] = context.run_config.pop("proximal_mu", 1.0)
+        case "FedOpt":
+            base_strategy = FedOpt
+            config["beta_1"] = float(context.run_config["beta_1"])
+            config["beta_2"] = float(context.run_config["beta_2"])
+            config["eta"] = float(context.run_config["eta"])
+            config["tau"] = float(context.run_config["tau"])
+            config["eta_l"] = float(context.run_config["eta_l"])
+        case "FedAdagrad":
+            base_strategy = FedAdagrad
+            config["eta"] = float(context.run_config["eta"])
+            config["eta_l"] = float(context.run_config["eta_l"])
+            config["tau"] = float(context.run_config["tau"])
+        case "FedAdam":
+            base_strategy = FedAdam
+            config["beta_1"] = float(context.run_config["beta_1"])
+            config["beta_2"] = float(context.run_config["beta_2"])
+            config["eta"] = float(context.run_config["eta"])
+            config["eta_l"] = float(context.run_config["eta_l"])
+            config["tau"] = float(context.run_config["tau"])
+        case "FedAvgAndroid":
+            base_strategy = FedAvgAndroid
+        case "FedAvgM":
+            base_strategy = FedAvgM
+            config["server_momentum"] = float(context.run_config["server_momentum"])
+            config["server_learning_rate"] = float(context.run_config["server_learning_rate"])
+        case "FedMedian":
+            base_strategy = FedMedian
+        case "FedTrimmedAvg":
+            base_strategy = FedTrimmedAvg
+            config["beta"] = float(context.run_config["beta"])
+        case "FedYogi":
+            base_strategy = FedYogi
+            config["beta_1"] = float(context.run_config["beta_1"])
+            config["beta_2"] = float(context.run_config["beta_2"])
+            config["eta"] = float(context.run_config["eta"])
+            config["eta_l"] = float(context.run_config["eta_l"])
+            config["tau"] = float(context.run_config["tau"])
+        case "Krum":
+            base_strategy = Krum
+            config["num_malicious_clients"] = int(context.run_config["num_malicious_clients"])
+            config["num_clients_to_keep"] = int(context.run_config["num_clients_to_keep"])
 
-    # FedOpt
-    beta_1 = float(context.run_config["beta_1"])
-    beta_2 = float(context.run_config["beta_2"])
-    eta = float(context.run_config["eta"])
-    tau = float(context.run_config["tau"])
-    eta_l = float(context.run_config["eta_l"])
-
-    ExplainerStrategy = generate_explainer_strategy(FedOpt)
+    ExplainerStrategy = generate_explainer_strategy(base_strategy)  # type: ignore
     strategy = ExplainerStrategy(
         context=context,
         model_fn=get_model,
@@ -193,12 +251,7 @@ def explainer_server_fn(context: Context, fds=None):
         explainer_methods_kwargs=explainer_methods_kwargs,
         explainer_metrics=explainer_metrics,
         explainer_metrics_kwargs=explainer_metrics_kwargs,
-        # proximal_mu=proximal_mu,
-        beta_1=beta_1,
-        beta_2=beta_2,
-        eta=eta,
-        tau=tau,
-        eta_l=eta_l,
+        **config,
         fds=fds,
     )  # type: ignore
     config = ServerConfig(num_rounds=num_rounds, round_timeout=None)

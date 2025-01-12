@@ -39,7 +39,10 @@ class ProcessPoolSimulator(Simulation):
         self._run_id = config["run_id"]
         self._max_concurrency_training = config["kwargs"]["max_concurrency_training"]
         self._max_tasks_per_child = config["kwargs"]["max_tasks_per_child"]
+        self._partitioner = config["kwargs"]["partitioner"]
+        self._fl_algorithm = config["kwargs"]["fl_algorithm"]
         self._server_node_id = 0
+        self._alpha = config["alpha"]
 
     def run_loop(self):
         click.echo(click.style("Starting Simulation Engine", bold=True, underline=True, fg="green"))
@@ -48,6 +51,8 @@ class ProcessPoolSimulator(Simulation):
         server_state = RecordSet(parameters_records={}, metrics_records={}, configs_records={})
         server_run_config = {**self._config["pyproject"]["tool"]["flwr"]["app"]["config"]}
         server_run_config["num-server-rounds"] = self._fl_rounds
+        server_run_config["partitioner"] = self._partitioner
+        server_run_config["alpha"] = self._alpha
 
         server_context = Context(
             run_id=self._run_id,
@@ -71,8 +76,8 @@ class ProcessPoolSimulator(Simulation):
         }
 
         # Create server
-        fds = load_fds(self._num_clients)
-        server = self._server_fn(server_context, fds)
+        fds = load_fds(self._num_clients, partitioner_str=self._partitioner, alpha=self._alpha)
+        server = self._server_fn(server_context, fds=fds, algorithm=self._fl_algorithm)
         client_mng = ClientManagerStub(self._num_clients)
 
         init_params = server.strategy.initial_parameters  # type: ignore

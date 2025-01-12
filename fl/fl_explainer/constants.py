@@ -1,9 +1,8 @@
+# Constants
 import os
 from pathlib import Path
 
-# Constants
-EXPERIMENT_NUMBER = 74
-RESULT_PATH = Path(os.getcwd() + f"/results/experiment-{EXPERIMENT_NUMBER}/")
+BASE_PATH = Path(os.getcwd() + "results")
 SEED = 28467
 BACKGROUND_SIZE = 50
 LR = 0.001

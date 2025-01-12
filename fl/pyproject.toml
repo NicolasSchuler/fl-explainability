@@ -97,14 +97,25 @@ save-client-model = false
 save-global-model = false
 store-client-explanations = true
 store-global-explanations = true
+# Data Partitioner
+alpha = 0.1
 # FedProx
 proximal_mu = 1.0
-# FedOpt
+# FedOpt / FedAdam / FedAdagrad / FedYogi
 beta_1 = 0.9
 beta_2 = 0.99
 eta = 0.01
 tau = 0.001
 eta_l = 0.03162
+# FedAvgM
+server_momentum = 0.05
+server_learning_rate = 1.0
+# FedTrimmedAvg
+beta = 0.2
+# Krum
+num_malicious_clients = 1
+num_clients_to_keep = 0
+
 
 [tool.flwr.federations]
 default = "local-simulation"

@@ -1,6 +1,5 @@
 import multiprocessing
 from logging import DEBUG, INFO
-from pathlib import Path
 from typing import Callable, Dict, List, Optional, cast
 
 import numpy as np
@@ -26,7 +25,7 @@ from flwr_datasets import FederatedDataset
 from sklearn.metrics import accuracy_score
 
 from fl_explainer.common import ClientMethods, ExplainerMethods, ExplainerMetrics
-from fl_explainer.constants import RESULT_PATH
+from fl_explainer.constants import BASE_PATH
 from fl_explainer.metrics.metrics import Metric
 from fl_explainer.models import get_model
 from fl_explainer.settings import (
@@ -81,12 +80,17 @@ class FlowerClient(Client):
         self.batch_size = int(self.context.run_config["batch-size"])
         self.store_model = bool(self.context.run_config["save-client-model"])
         self.store_explanations = bool(self.context.run_config["store-client-explanations"])
+        self.run_id = self.context.run_id
+        self.partitioner_str = str(self.context.run_config["partitioner"])
+        self.alpha = float(self.context.run_config["alpha"])
 
         if fds is None:
-            self.fds = load_fds(self.num_partitions)
+            self.fds = load_fds(self.num_partitions, partitioner_str=self.partitioner_str, alpha=self.alpha)
         else:
             self.fds = fds
-        self.trainloader, self.valloader = load_data(self.partition_id, self.batch_size, self.fds)
+        self.trainloader, self.valloader = load_data(
+            self.partition_id, self.batch_size, self.fds, BASE_PATH / f"experiment-{self.run_id}"
+        )
         self.net.to(self.device)
         self.explainer_methods = explainer_methods
         self.explainer_methods_kwargs = explainer_methods_kwargs
@@ -96,7 +100,9 @@ class FlowerClient(Client):
     def fit(self, ins: FitIns) -> FitRes:
         server_round = int(ins.config["server_round"])
         log(INFO, f"[Client {self.partition_id}] fit, config: {ins.config}")
-        model_path = Path(RESULT_PATH / f"local.client.{self.partition_id}.round.{server_round}.model.pth")
+        model_path = (
+            BASE_PATH / f"experiment-{self.run_id}/local.client.{self.partition_id}.round.{server_round}.model.pth"
+        )
         params = self._get_params(ins)
         set_weights(self.net, params)
 
@@ -123,8 +129,9 @@ class FlowerClient(Client):
 
                 explainer = Explainer.create_explainer(method, **self.explainer_methods_kwargs.get(method, {}))
                 if self.store_explanations:
-                    explanation_path = Path(
-                        RESULT_PATH / f"local.client.{self.partition_id}.round.{server_round}.{method}"
+                    explanation_path = (
+                        BASE_PATH
+                        / f"experiment-{self.run_id}/local.client.{self.partition_id}.round.{server_round}.{method}"
                     )
                     explanation = explainer.explain(self.net, valloader, self.device, timeit=True)
                     explanation.save(explanation_path, True)
@@ -176,7 +183,7 @@ class FlowerClient(Client):
 
     def _save_validation_results(self, val_labels, val_predictions, server_round: int):
         np.savez_compressed(
-            RESULT_PATH / f"local.client.{self.partition_id}.round.{server_round}.validation",
+            BASE_PATH / f"experiment-{self.run_id}/local.client.{self.partition_id}.round.{server_round}.validation",
             val_labels=val_labels,
             val_predictions=val_predictions,
         )
@@ -202,8 +209,8 @@ class FlowerClient(Client):
             f"[Client: {self.partition_id}] metric={metric}, in Round {server_round}, Result: {metric_result}",
         )
         metric_instance.save_last(
-            RESULT_PATH
-            / f"local.client.{self.partition_id}.round.{server_round}.{metric}.{explainer._get_explainer_method()}",
+            BASE_PATH
+            / f"experiment-{self.run_id}/local.client.{self.partition_id}.round.{server_round}.{metric}.{explainer._get_explainer_method()}",
         )
         del metric_instance
 

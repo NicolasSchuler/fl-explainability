@@ -46,6 +46,9 @@ class RayTaskSimulator(Simulation):
         self._run_id = config["kwargs"]["run_id"]
         self._ray_namespace = config["kwargs"]["ray_namespace"]
         self._server_node_id = 0
+        self._partitioner = config["kwargs"]["partitioner"]
+        self._fl_algorithm = config["kwargs"]["fl_algorithm"]
+        self._alpha = config["alpha"]
         ray.init(
             address=config["kwargs"]["ray_address"],
             num_cpus=self._num_cpus_total,
@@ -86,9 +89,9 @@ class RayTaskSimulator(Simulation):
             for i in range(self._num_clients)
         }
         # Create server
-        fds = load_fds(self._num_clients)
+        fds = load_fds(self._num_clients, partitioner_str=self._partitioner, alpha=self._alpha)
         ray_fds = ray.put(fds)
-        server = self._server_fn(server_context, ray.get(ray_fds))
+        server = self._server_fn(server_context, fds=ray.get(ray_fds), algorithm=self._fl_algorithm)
         client_mng = ClientManagerStub(self._num_clients)
 
         init_params = server.strategy.initial_parameters  # type: ignore

@@ -1,10 +1,21 @@
 from collections import OrderedDict
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import torch
 from flwr.common import Parameters
 from flwr_datasets import FederatedDataset
-from flwr_datasets.partitioner import IidPartitioner
+from flwr_datasets.partitioner import (
+    DirichletPartitioner,
+    ExponentialPartitioner,
+    IidPartitioner,
+    InnerDirichletPartitioner,
+    LinearPartitioner,
+    NaturalIdPartitioner,
+    PathologicalPartitioner,
+    ShardPartitioner,
+    SquarePartitioner,
+)
 from flwr_datasets.visualization import plot_label_distributions
 from torch.optim import lr_scheduler
 from torch.utils.data import DataLoader
@@ -12,7 +23,6 @@ from torchvision.transforms import Compose, Normalize, ToTensor
 
 from fl_explainer.constants import (
     LR,
-    RESULT_PATH,
     SEED,
     TEST_SIZE,
 )
@@ -45,29 +55,41 @@ def transform_map(data):
     return data
 
 
-def load_fds(num_partitions: int):
+def load_fds(num_partitions: int, partitioner_str="IID", alpha=0.1):
     """Load fds for CIFAR10 data."""
-    # partitioner = NaturalIdPartitioner(partition_by="label")
-    # partitioner = ExponentialPartitioner(num_partitions)
-    # partitioner = SquarePartitioner(num_partitions)
-    # partitioner = ShardPartitioner(num_partitions, partition_by="label", shuffle=False, shard_size=32)
-    # partitioner = LinearPartitioner(num_partitions)
-    # partitioner = PathologicalPartitioner(
-    #     num_partitions=num_partitions,
-    #     partition_by="label",
-    #     num_classes_per_partition=1,
-    #     class_assignment_mode="first-deterministic",
-    #     shuffle=False,
-    # )
-    partitioner = IidPartitioner(num_partitions=num_partitions)
-    # partitioner = DirichletPartitioner(num_partitions=num_partitions, alpha=0.1, partition_by="label")
-    fds = FederatedDataset(dataset="uoft-cs/cifar10", partitioners={"train": partitioner})
+    match partitioner_str:
+        case "IID":
+            partitioner = IidPartitioner(num_partitions=num_partitions)
+        case "Dirichlet":
+            partitioner = DirichletPartitioner(num_partitions=num_partitions, alpha=alpha, partition_by="label")
+        case "Natural":
+            partitioner = NaturalIdPartitioner(partition_by="label")
+        case "Exponential":
+            partitioner = ExponentialPartitioner(num_partitions)
+        case "Square":
+            partitioner = SquarePartitioner(num_partitions)
+        case "Shard":
+            partitioner = ShardPartitioner(num_partitions, partition_by="label", shard_size=64)
+        case "Linear":
+            partitioner = LinearPartitioner(num_partitions)
+        case "Pathological":
+            partitioner = PathologicalPartitioner(
+                num_partitions=num_partitions,
+                partition_by="label",
+                num_classes_per_partition=1,
+                class_assignment_mode="first-deterministic",
+            )
+        case "InnerDirichlet":
+            partitioner = InnerDirichletPartitioner(partition_sizes=[6000] * 10, partition_by="label", alpha=alpha)
+        case _:
+            raise ValueError("Partioner could not be selected!")
+    fds = FederatedDataset(dataset="uoft-cs/cifar10", partitioners={"train": partitioner}, shuffle=False)
     return fds
 
 
-def load_data(partition_id: int, batch_size: int, fds):
-    dist_path = RESULT_PATH / "distribution.csv"
-    figure_path = RESULT_PATH / "train-distribution.png"
+def load_data(partition_id: int, batch_size: int, fds, exp_path: Path):
+    dist_path = exp_path / "distribution.csv"
+    figure_path = exp_path / "train-distribution.png"
 
     if not dist_path.exists() or not figure_path.exists():
         figure, _axis, df = plot_label_distributions(

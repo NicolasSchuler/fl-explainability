@@ -1,5 +1,4 @@
 from logging import DEBUG, INFO
-from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 import numpy as np
@@ -19,7 +18,7 @@ from sklearn.metrics import accuracy_score
 from torch.nn import Module
 
 from fl_explainer.common import ExplainerMethods, ExplainerMetrics
-from fl_explainer.constants import RESULT_PATH
+from fl_explainer.constants import BASE_PATH
 from fl_explainer.metrics.metrics import Metric
 from fl_explainer.models import get_model
 from fl_explainer.settings import (
@@ -76,6 +75,9 @@ class Central(Strategy):
         self.store_model = bool(self.context.run_config["save-global-model"]) or store_model
         self.local_epochs = local_epochs
         self.fds = fds
+        self.run_id = self.context.run_id
+        self.partitioner = str(self.context.run_config["partitioner"])
+        self.alpha = float(self.context.run_config["alpha"])
         self._set_context_state()
 
     def _set_context_state(self):
@@ -134,11 +136,13 @@ class Central(Strategy):
         self._set_model_params()
         self.model.to(self.device)
         if self.fds is None:
-            self.fds = load_fds(self.num_clients)
-        trainloader, _valloader = load_data(self.partition_id, self.batch_size, self.fds)
+            self.fds = load_fds(self.num_clients, partitioner_str=self.partitioner, alpha=self.alpha)
+        trainloader, _valloader = load_data(
+            self.partition_id, self.batch_size, self.fds, BASE_PATH / f"experiment-{self.run_id}"
+        )
         valloader = load_validation_data(self.fds)
         log(INFO, f"[ROUND {server_round}] Global Model Fit")
-        model_path = Path(RESULT_PATH / f"global.round.{server_round}.model.pth")
+        model_path = BASE_PATH / f"experiment-{self.run_id}/global.round.{server_round}.model.pth"
         train_loss = train(self.model, trainloader, self.local_epochs, self.device)
         self._update_params()
         log(INFO, f"[ROUND {server_round}] Global Model Test")
@@ -152,7 +156,7 @@ class Central(Strategy):
                 log(INFO, f"[Global] explanation with: {method}, in Round {server_round}")
                 explainer = Explainer.create_explainer(method, **self.explainer_methods_kwargs.get(method, {}))
                 if self.store_explanations:
-                    explanation_path = RESULT_PATH / f"global.round.{server_round}.{method}"
+                    explanation_path = BASE_PATH / f"experiment-{self.run_id}/global.round.{server_round}.{method}"
                     explanation = explainer.explain(self.model, valloader, self.device, timeit=True)
                     explanation.save(explanation_path, True)
                 if self.explainer_metrics:
@@ -173,7 +177,7 @@ class Central(Strategy):
 
     def _save_validation_results(self, val_labels, val_predictions, server_round):
         np.savez_compressed(
-            RESULT_PATH / f"global.round.{server_round}.validation",
+            BASE_PATH / f"experiment-{self.run_id}/global.round.{server_round}.validation",
             val_labels=val_labels,
             val_predictions=val_predictions,
         )
@@ -193,7 +197,8 @@ class Central(Strategy):
             f"[Global] metric={metric}, in Round {server_round}, Result: {metric_result}",
         )
         metric_instance.save_last(
-            RESULT_PATH / f"global.round.{server_round}.{metric}.{explainer._get_explainer_method()}",
+            BASE_PATH
+            / f"experiment-{self.run_id}/global.round.{server_round}.{metric}.{explainer._get_explainer_method()}",
         )
         del metric_instance
 
