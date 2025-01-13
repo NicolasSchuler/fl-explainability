@@ -173,7 +173,7 @@ class Measures:
                 for attr_id in range(len(attributions[img_id])):
                     score, prob = functions[method](images[img_id], attributions[img_id, attr_id], labels[img_id])
 
-                    scores[img_id, attr_id] = score
+                    scores[img_id, attr_id] = float(score)
                     probs[-1].append(prob)
 
                 probs[-1] = torch.stack(probs[-1])

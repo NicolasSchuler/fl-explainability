@@ -16,11 +16,6 @@ import torch
 from click.core import ParameterSource
 from flwr.common import configure
 
-from fl_explainer.common import init
-from fl_explainer.constants import BASE_PATH
-from fl_explainer.simulation.process_pool import ProcessPoolSimulator
-from fl_explainer.simulation.ray_task import RayTaskSimulator
-
 if sys.version_info >= (3, 11):
     import tomllib
 else:
@@ -130,6 +125,11 @@ else:
 @click.argument("federation", nargs=1, type=str, required=False)
 def simulation(**kwargs):
     """This script runs a federated learning simulation"""
+    from fl_explainer.common import init
+    from fl_explainer.constants import BASE_PATH
+    from fl_explainer.simulation.process_pool import ProcessPoolSimulator
+    from fl_explainer.simulation.ray_task import RayTaskSimulator
+
     click.echo("Reading configuration")
     # Set multiprocessing start method
     set_start_method("spawn")
@@ -153,9 +153,9 @@ def simulation(**kwargs):
         click.echo("Could not parse the toml file. Check if the toml file is valid!", err=True)
         exit(-1)
 
-    config = validate_config(kwargs, pyproject)
-    write_config(config)
-    set_logging(config["run_id"])
+    config = validate_config(kwargs, pyproject, BASE_PATH)
+    write_config(config, BASE_PATH)
+    set_logging(config["run_id"], BASE_PATH)
 
     if config["kwargs"]["print_config"]:
         click.echo(click.style("Configuration to be used: ", fg="green"))
@@ -190,7 +190,7 @@ def simulation(**kwargs):
     exit(0)
 
 
-def validate_config(kwargs, pyproject):
+def validate_config(kwargs: dict, pyproject: dict, base_path: Path):
     config = {}
 
     try:
@@ -342,25 +342,25 @@ def validate_config(kwargs, pyproject):
     config["pyproject"] = pyproject
 
     # Create Experiment directory
-    (BASE_PATH / f"experiment-{config["run_id"]}").mkdir(parents=True, exist_ok=True)
+    (base_path / f"experiment-{config["run_id"]}").mkdir(parents=True, exist_ok=True)
 
     return config
 
 
-def write_config(config):
+def write_config(config: dict, base_path: Path):
     config_cp = copy.copy(config)
     # remove unpickable functions
     config_cp.pop("client_fn")
     config_cp.pop("server_fn")
-    with open(BASE_PATH / f"experiment-{config["run_id"]}/config.json", "w") as fp:
+    with open(base_path / f"experiment-{config["run_id"]}/config.json", "w") as fp:
         fp.write(json.dumps(config_cp, indent=4, sort_keys=True))
 
 
-def set_logging(run_id):
+def set_logging(run_id: str, base_path: Path):
     # Logging to file
     log_prefix = datetime.now().strftime("%d-%m-%Y %H-%M-%S")
 
-    log_path = BASE_PATH / f"experiment-{run_id}/logs"
+    log_path = base_path / f"experiment-{run_id}/logs"
 
     # Create log folder if none existent
     log_path.mkdir(parents=True, exist_ok=True)
@@ -370,6 +370,8 @@ def set_logging(run_id):
 
 
 if __name__ == "__main__":
+    # Add to Path
+    sys.path.append(".")
 
     def signal_handler(sig, frame):
         click.echo(click.style("Killing Application", bold=True, fg="red"))
