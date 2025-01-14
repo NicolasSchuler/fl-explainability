@@ -7,7 +7,7 @@ from click import Context
 from flwr.client import Client
 from flwr.common import EvaluateIns, EvaluateRes, FitIns, FitRes, GetParametersIns, GetParametersRes, Parameters, log
 
-from fl_explainer.common import ClientMethods
+from fl_explainer.common import ClientMethods, init
 from fl_explainer.utils import cleanup
 
 sem = None  # Global Semaphore object
@@ -111,3 +111,4 @@ def initializer(semaphore):
     global sem
 
     sem = semaphore
+    init()

@@ -106,10 +106,8 @@ class RayTaskSimulator(Simulation):
             agg_params, agg_metrics = self._aggregate_fit(strategy, server_round, fit_res, fit_failures)
             click.echo(f"Aggregated Fit Metrics: {agg_metrics}")
             params, eval_res = self._evaluate(strategy, server_round, agg_params, global_params)
-            global_params = params
-            configure_eval_res = self._configure_evaluate_clients(
-                strategy, server_round, copy.deepcopy(global_params), client_mng
-            )
+            global_params = params  # update global params
+            configure_eval_res = self._configure_evaluate_clients(strategy, server_round, global_params, client_mng)
             eval_res, eval_failures = self._evaluate_clients(configure_eval_res, client_contexts, ray_fds)
             agg_loss, agg_metrics = self._aggregate_evaluate(strategy, server_round, eval_res, eval_failures)
             click.echo(f"Aggregated Eval Loss: {agg_loss} | Metrics: {agg_metrics}")
@@ -118,7 +116,7 @@ class RayTaskSimulator(Simulation):
 
     def _configure_fit(self, strategy: Strategy, server_round: int, init_params: Parameters, client_mng: ClientManager):
         click.echo(click.style(" > Configure Fit", italic=True, fg="green"))
-        return strategy.configure_fit(server_round, init_params, client_mng)
+        return strategy.configure_fit(server_round, copy.deepcopy(init_params), client_mng)
 
     def _fit_clients(self, configure_fit_res, contexts, fds: FederatedDataset):
         click.echo(click.style(" > Fit Clients", italic=True, fg="green"))
@@ -208,7 +206,7 @@ class RayTaskSimulator(Simulation):
         return strategy.aggregate_evaluate(server_round, results, failures)
 
     def _evaluate(self, strategy: Strategy, server_round, params: Optional[Parameters], global_params: Parameters):
-        click.echo(click.style(" >Evaluate", italic=True, fg="green"))
+        click.echo(click.style(" > Evaluate", italic=True, fg="green"))
         if params is None:
             params = global_params
         return params, strategy.evaluate(server_round, params)
@@ -217,7 +215,7 @@ class RayTaskSimulator(Simulation):
         self, strategy: Strategy, server_round, params: Parameters, client_mng: ClientManager
     ):
         click.echo(click.style(" > Configure Evaluate", italic=True, fg="green"))
-        return strategy.configure_evaluate(server_round, params, client_mng)
+        return strategy.configure_evaluate(server_round, copy.deepcopy(params), client_mng)
 
     def _finalize(self):
         click.echo(click.style("Shutdown Simulation Engine", bold=True, underline=True))

@@ -34,7 +34,7 @@ else:
 @click.option("-r", "--fl-rounds", type=int, help="Number of federated learning rounds")
 @click.option(
     "--num-gpus-total",
-    type=int,
+    type=float,
     help="Number of GPUs to be used for the *whole* simulation. If not specified all available are used",
 )
 @click.option(
