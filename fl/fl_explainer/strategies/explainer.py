@@ -20,7 +20,6 @@ from flwr.server.strategy import (
     FedAdagrad,
     FedAdam,
     FedAvg,
-    FedAvgAndroid,
     FedAvgM,
     FedMedian,
     FedOpt,
@@ -215,8 +214,6 @@ def explainer_server_fn(context: Context, fds=None, algorithm: str = "FedAvg"):
             config["eta"] = float(context.run_config["eta"])
             config["eta_l"] = float(context.run_config["eta_l"])
             config["tau"] = float(context.run_config["tau"])
-        case "FedAvgAndroid":
-            base_strategy = FedAvgAndroid
         case "FedAvgM":
             base_strategy = FedAvgM
             config["server_momentum"] = float(context.run_config["server_momentum"])

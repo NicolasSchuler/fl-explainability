@@ -20,3 +20,4 @@ dist/
 # Remove large files
 fl/results/**
 analysis/**
+commands.txt

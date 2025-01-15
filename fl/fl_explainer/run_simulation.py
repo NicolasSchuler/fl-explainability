@@ -35,7 +35,7 @@ else:
 @click.option(
     "--num-gpus-total",
     type=float,
-    help="Number of GPUs to be used for the *whole* simulation. If not specified all available are used",
+    help="Number of GPUs to be used for the *whole* simulation. If not specified all available are used. Only applicable for ray-task",
 )
 @click.option(
     "--num-cpus-total",
@@ -66,9 +66,16 @@ else:
     help="Maximum number of calls a worker process can execute before it gets replaced by a fresh one. Applicable for ray-task and process pool backend. Set to a low number e.g., 1 if memory leakage is a problem. Defaults to 1 for ray-task and infinity for process-pool",
 )
 @click.option("--num-cpus-worker", type=int, help="Number of CPUs each worker can utilize")
-@click.option("--num-gpus-worker", type=float, help="Number of GPUs each worker can utilize")
-@click.option("--max-memory-total", type=int, help="Total maximum memory to be utilized")
-@click.option("--max-memory-worker", type=float, default=4, help="Specify maximum memory a worker uses (in GB)")
+@click.option(
+    "--num-gpus-worker", type=float, help="Number of GPUs each worker can utilize. Only applicable for ray-task"
+)
+@click.option("--max-memory-total", type=int, help="Total maximum memory to be utilized. Only applicable for ray-task")
+@click.option(
+    "--max-memory-worker",
+    type=float,
+    default=4,
+    help="Specify maximum memory a worker uses (in GB). Only applicable for ray-task",
+)
 @click.option(
     "--overwrite-app-config",
     type=str,
@@ -110,7 +117,6 @@ else:
             "FedOpt",
             "FedAdagrad",
             "FedAdam",
-            "FedAvgAndroid",
             "FedAvgM",
             "FedMedian",
             "FedTrimmedAvg",
@@ -305,7 +311,7 @@ def validate_config(kwargs: dict, pyproject: dict, base_path: Path):
     else:
         if kwargs["backend"] not in ["process-pool"]:
             click.echo("Total number of gpus not provided assuming none are used")
-            config["num_gpus_total"] = 0
+            config["num_gpus_total"] = torch.cuda.device_count()
 
     if kwargs["max_memory_total"]:
         config["max_memory_total"] = kwargs.pop("max_memory_total")
@@ -342,7 +348,7 @@ def validate_config(kwargs: dict, pyproject: dict, base_path: Path):
     config["pyproject"] = pyproject
 
     # Create Experiment directory
-    (base_path / f"experiment-{config["run_id"]}").mkdir(parents=True, exist_ok=True)
+    (base_path / f"experiment-{config['run_id']}").mkdir(parents=True, exist_ok=True)
 
     return config
 
@@ -352,7 +358,7 @@ def write_config(config: dict, base_path: Path):
     # remove unpickable functions
     config_cp.pop("client_fn")
     config_cp.pop("server_fn")
-    with open(base_path / f"experiment-{config["run_id"]}/config.json", "w") as fp:
+    with open(base_path / f"experiment-{config['run_id']}/config.json", "w") as fp:
         fp.write(json.dumps(config_cp, indent=4, sort_keys=True))
 
 
