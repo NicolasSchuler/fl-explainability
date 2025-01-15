@@ -1,11 +1,14 @@
 import copy
 import itertools
 import multiprocessing
+from os import device_encoding
+import resource
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import Semaphore, connection, shared_memory
 from typing import Dict, Optional, Union, cast
 
 import click
+import torch
 from flwr.common import (
     Context,
     EvaluateRes,
@@ -25,6 +28,7 @@ from fl_explainer.simulation.simulation import Simulation
 from fl_explainer.simulation.stubs import ClientManagerStub, ClientProxyStub
 from fl_explainer.task import load_fds
 from fl_explainer.utils import cleanup
+from fl_explainer.settings import device
 
 
 class ProcessPoolSimulator(Simulation):
@@ -83,6 +87,8 @@ class ProcessPoolSimulator(Simulation):
         init_params = server.strategy.initial_parameters  # type: ignore
         strategy: Strategy = server.strategy
         global_params = init_params
+        # peak_gpu_memory = 0
+        peak_cpu_memory = 0
         # FL loop
         for server_round in range(1, self._fl_rounds + 1):
             click.echo(click.style(f"Started Federated Learning Round: {server_round}", italic=True, fg="green"))
@@ -97,7 +103,20 @@ class ProcessPoolSimulator(Simulation):
             agg_loss, agg_metrics = self._aggregate_evaluate(strategy, server_round, eval_res, eval_failures)
             click.echo(f"Aggregated Eval Loss: {agg_loss} | Metrics: {agg_metrics}")
             click.echo(click.style(f"Finished Federated Learning Round: {server_round}", italic=True, fg="green"))
-            cleanup()
+            # peak_gpu_memory = torch.cuda.max_memory_allocated(device=device)
+            peak_cpu_memory = (
+                resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+                + resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+            ) * 1e-6
+            # click.echo(
+            #     click.style(f"Peak GPU Memory Usage in this FL Round: {peak_gpu_memory}", italic=True, fg="green")
+            # )
+            click.echo(
+                click.style(
+                    f"Peak CPU Memory Usage in this FL Round: {peak_cpu_memory:.3f} (GByte)", italic=True, fg="green"
+                )
+            )
+            torch.cuda.reset_peak_memory_stats()
         self._finalize()
 
     def _configure_fit(self, strategy: Strategy, server_round: int, init_params: Parameters, client_mng: ClientManager):
