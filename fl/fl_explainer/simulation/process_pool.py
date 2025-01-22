@@ -160,7 +160,7 @@ class ProcessPoolSimulator(Simulation):
                     if g_id not in dealt_with:
                         # create new shared memory https://github.com/python/cpython/issues/106939
                         padded_params = [tensor + b"\x01" for tensor in ins.parameters.tensors]
-                        shm_name = f"ins-params-client-{g_id}"
+                        shm_name = f"{self._run_id}-ins-params-client-{g_id}"
                         _shm = shared_memory.ShareableList(padded_params, name=shm_name)
                         groups_params[g_id] = _shm
                         dealt_with.append(g_id)
@@ -253,7 +253,7 @@ class ProcessPoolSimulator(Simulation):
     def _evaluate(self, strategy: Strategy, server_round, params: Optional[Parameters], global_params: Parameters):
         click.echo(click.style(" > Evaluate", italic=True, fg="green"))
         if params is None:
-            params = global_params
+            params = copy.deepcopy(global_params)
         return params, strategy.evaluate(server_round, params)
 
     def _configure_evaluate_clients(
