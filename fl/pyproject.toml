@@ -45,6 +45,7 @@ dependencies = [
   "opacus",
   "captum",
   "lime",
+  "cupy-cuda12x",
 ]
 keywords = [
   "Federated Learning",
@@ -109,11 +110,11 @@ alpha = 0.1
 # FedProx
 proximal_mu = 1.0
 # FedOpt / FedAdam / FedAdagrad / FedYogi
-beta_1 = 0.9
-beta_2 = 0.99
-eta = 0.01
-tau = 0.001
-eta_l = 0.03162
+beta_1 = 0.1
+beta_2 = 0.1
+eta = 0.1
+tau = 0.000000001
+eta_l = 0.1
 # FedAvgM
 server_momentum = 0.05
 server_learning_rate = 1.0
@@ -121,7 +122,18 @@ server_learning_rate = 1.0
 beta = 0.2
 # Krum
 num_malicious_clients = 1
-num_clients_to_keep = 0
+num_clients_to_keep = 5
+# Differential Privacy
+initial_clipping_norm = 0.1
+target_clipped_quantile = 0.5
+clip_norm_lr = 0.2
+clipped_count_stddev = 1.0
+noise_multiplier = 1.0
+clipping_norm = 10.0
+dp-sensitivity = 1.0
+dp-epsilon = 3.0
+dp-delta = 0.1
+dp-order = "before"
 
 
 [tool.flwr.federations]
@@ -136,8 +148,28 @@ options.backend.client-resources.num-gpus = 0.165
 [tool.pyright]
 venvPath = "./"
 venv = ".venv"
+reportMissingImports = "warning"
+reportMissingTypeStubs = false
+pythonVersion = "3.12"
+pythonPlatform = "Linux"
+
+executionEnvironments = [
+  {root = "fl_explainer"}
+]
 
 [tool.ruff]
 line-length = 120
 fix = true
 target-version = "py312"
+preview = true
+show-fixes = true
+unsafe-fixes = true
+
+[tool.ruff.lint]
+fixable = ["ALL"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+preview = true

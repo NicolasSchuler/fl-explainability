@@ -1,9 +1,9 @@
 import copy
 import itertools
+import resource
 from typing import Dict, Optional, Union
 
 import click
-from quantus import torch
 import ray
 from flwr.common import (
     Context,
@@ -24,8 +24,6 @@ from fl_explainer.simulation.simulation import Simulation
 from fl_explainer.simulation.stubs import ClientManagerStub, ClientProxyStub
 from fl_explainer.task import load_fds
 from fl_explainer.utils import cleanup
-import resource
-from fl_explainer.settings import device
 
 
 class RayTaskSimulator(Simulation):
@@ -52,6 +50,7 @@ class RayTaskSimulator(Simulation):
         self._partitioner = config["kwargs"]["partitioner"]
         self._fl_algorithm = config["kwargs"]["fl_algorithm"]
         self._alpha = config["alpha"]
+        self._dp = config["kwargs"]["dp"]
         ray.init(
             address=config["kwargs"]["ray_address"],
             num_cpus=self._num_cpus_total,
@@ -95,13 +94,15 @@ class RayTaskSimulator(Simulation):
         # Create server
         fds = load_fds(self._num_clients, partitioner_str=self._partitioner, alpha=self._alpha)
         ray_fds = ray.put(fds)
-        server = self._server_fn(server_context, fds=ray.get(ray_fds), algorithm=self._fl_algorithm)
+        server = self._server_fn(server_context, fds=ray.get(ray_fds), algorithm=self._fl_algorithm, dp=self._dp)
         client_mng = ClientManagerStub(self._num_clients)
 
-        init_params = server.strategy.initial_parameters  # type: ignore
+        if self._dp is not None:
+            init_params = server.strategy.strategy.initial_parameters  # type: ignore
+        else:
+            init_params = server.strategy.initial_parameters
         strategy: Strategy = server.strategy
         global_params = init_params
-        # peak_gpu_memory = 0
         peak_cpu_memory = 0
         # FL loop
         for server_round in range(1, self._fl_rounds + 1):
@@ -117,20 +118,15 @@ class RayTaskSimulator(Simulation):
             agg_loss, agg_metrics = self._aggregate_evaluate(strategy, server_round, eval_res, eval_failures)
             click.echo(f"Aggregated Eval Loss: {agg_loss} | Metrics: {agg_metrics}")
             click.echo(click.style(f"Finished Federated Learning Round: {server_round}", italic=True, fg="green"))
-            # peak_gpu_memory = torch.cuda.max_memory_allocated(device=device)
             peak_cpu_memory = (
                 resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
                 + resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
             ) * 1e-6
-            # click.echo(
-            #     click.style(f"Peak GPU Memory Usage in this FL Round: {peak_gpu_memory}", italic=True, fg="green")
-            # )
             click.echo(
                 click.style(
                     f"Peak CPU Memory Usage in this FL Round: {peak_cpu_memory:.3f} (Gbyte)", italic=True, fg="green"
                 )
             )
-            torch.cuda.reset_peak_memory_stats()
         self._finalize()
 
     def _configure_fit(self, strategy: Strategy, server_round: int, init_params: Parameters, client_mng: ClientManager):
@@ -163,6 +159,8 @@ class RayTaskSimulator(Simulation):
 
                 # get index of group
                 g_id = self._get_gid(id, groups_ids)
+                # Differential Privacy support
+                self._add_dp_parameters(ins)
                 if g_id not in dealt_with:
                     params = ray.put(ins.parameters.tensors)
                     obj_lists[g_id] = params
@@ -235,6 +233,18 @@ class RayTaskSimulator(Simulation):
     ):
         click.echo(click.style(" > Configure Evaluate", italic=True, fg="green"))
         return strategy.configure_evaluate(server_round, copy.deepcopy(params), client_mng)
+
+    def _add_dp_parameters(self, ins):
+        if self._dp in ["ClientSideAdaptiveClipping", "ClientSideFixedClipping"]:
+            ins.config["dp"] = True
+            ins.config["dp.sensitivity"] = self._config["pyproject"]["tool"]["flwr"]["app"]["config"]["dp-sensitivity"]
+            ins.config["dp.epsilon"] = self._config["pyproject"]["tool"]["flwr"]["app"]["config"]["dp-epsilon"]
+            ins.config["dp.delta"] = self._config["pyproject"]["tool"]["flwr"]["app"]["config"]["dp-delta"]
+            ins.config["dp.order"] = self._config["pyproject"]["tool"]["flwr"]["app"]["config"]["dp-order"]
+            if self._dp == "ClientSideAdaptiveClipping":
+                ins.config["dp.mode"] = "adaptive"
+            else:
+                ins.config["dp.mode"] = "fixed"
 
     def _finalize(self):
         click.echo(click.style("Shutdown Simulation Engine", bold=True, underline=True))

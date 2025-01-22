@@ -1,7 +1,7 @@
 import gc
 import random
 import time
-from logging import DEBUG
+from logging import DEBUG, INFO
 from pathlib import Path
 
 import numpy as np
@@ -34,6 +34,20 @@ def timeit(func):
     # Ensure Documentation gets forwarded
     wrapper.__doc__ = func.__doc__
     return wrapper
+
+
+def gpu_stats(device):
+    def decorator(func):
+        def wrapper(*args, **kwargs):
+            result = func(*args, **kwargs)
+            max_mem_gb = torch.cuda.max_memory_allocated(device) * 1e-9
+            torch.cuda.reset_peak_memory_stats(device)
+            log(INFO, f"Maximum GPU Memory Usage: {max_mem_gb:.3f}")
+            return result
+
+        return wrapper
+
+    return decorator
 
 
 @staticmethod

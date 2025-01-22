@@ -1,5 +1,5 @@
 from logging import DEBUG, INFO
-from typing import Callable, Dict, List, Type, Union
+from typing import Callable, Dict, List, Optional, Type, Union
 
 import numpy as np
 import torch
@@ -17,18 +17,19 @@ from flwr.server import ServerAppComponents, ServerConfig
 from flwr.server.client_manager import ClientManager
 from flwr.server.client_proxy import ClientProxy
 from flwr.server.strategy import (
-    FedAdagrad,
-    FedAdam,
+    DifferentialPrivacyClientSideAdaptiveClipping,
+    DifferentialPrivacyClientSideFixedClipping,
+    DifferentialPrivacyServerSideAdaptiveClipping,
     FedAvg,
     FedAvgM,
     FedMedian,
     FedOpt,
     FedProx,
     FedTrimmedAvg,
-    FedYogi,
     Krum,
     Strategy,
 )
+from flwr.server.strategy.dp_fixed_clipping import DifferentialPrivacyServerSideFixedClipping
 
 from fl_explainer.common import ExplainerMethods, ExplainerMetrics
 from fl_explainer.constants import BASE_PATH
@@ -176,7 +177,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
 
 
 @staticmethod
-def explainer_server_fn(context: Context, fds=None, algorithm: str = "FedAvg"):
+def explainer_server_fn(context: Context, fds=None, algorithm: str = "FedAvg", dp: Optional[str] = None):
     # Read from config
     num_rounds = int(context.run_config["num-server-rounds"])
     fraction_fit = float(context.run_config["fraction-fit"])
@@ -189,6 +190,7 @@ def explainer_server_fn(context: Context, fds=None, algorithm: str = "FedAvg"):
 
     config = {}
     base_strategy = None
+    # Choose FL-Algorithm
     match algorithm:
         case "FedAvg":
             base_strategy = FedAvg
@@ -202,18 +204,6 @@ def explainer_server_fn(context: Context, fds=None, algorithm: str = "FedAvg"):
             config["eta"] = float(context.run_config["eta"])
             config["tau"] = float(context.run_config["tau"])
             config["eta_l"] = float(context.run_config["eta_l"])
-        case "FedAdagrad":
-            base_strategy = FedAdagrad
-            config["eta"] = float(context.run_config["eta"])
-            config["eta_l"] = float(context.run_config["eta_l"])
-            config["tau"] = float(context.run_config["tau"])
-        case "FedAdam":
-            base_strategy = FedAdam
-            config["beta_1"] = float(context.run_config["beta_1"])
-            config["beta_2"] = float(context.run_config["beta_2"])
-            config["eta"] = float(context.run_config["eta"])
-            config["eta_l"] = float(context.run_config["eta_l"])
-            config["tau"] = float(context.run_config["tau"])
         case "FedAvgM":
             base_strategy = FedAvgM
             config["server_momentum"] = float(context.run_config["server_momentum"])
@@ -223,13 +213,6 @@ def explainer_server_fn(context: Context, fds=None, algorithm: str = "FedAvg"):
         case "FedTrimmedAvg":
             base_strategy = FedTrimmedAvg
             config["beta"] = float(context.run_config["beta"])
-        case "FedYogi":
-            base_strategy = FedYogi
-            config["beta_1"] = float(context.run_config["beta_1"])
-            config["beta_2"] = float(context.run_config["beta_2"])
-            config["eta"] = float(context.run_config["eta"])
-            config["eta_l"] = float(context.run_config["eta_l"])
-            config["tau"] = float(context.run_config["tau"])
         case "Krum":
             base_strategy = Krum
             config["num_malicious_clients"] = int(context.run_config["num_malicious_clients"])
@@ -251,6 +234,34 @@ def explainer_server_fn(context: Context, fds=None, algorithm: str = "FedAvg"):
         **config,
         fds=fds,
     )  # type: ignore
+
+    dp_config = {}
+    match dp:
+        case "ClientSideAdaptiveClipping" | "ServerSideAdaptiveClipping":
+            dp_config["noise_multiplier"] = float(context.run_config["noise_multiplier"])
+            dp_config["num_sampled_clients"] = min_available_clients
+            dp_config["initial_clipping_norm"] = float(context.run_config["initial_clipping_norm"])
+            dp_config["target_clipped_quantile"] = float(context.run_config["target_clipped_quantile"])
+            dp_config["clip_norm_lr"] = float(context.run_config["clip_norm_lr"])
+            dp_config["clipped_count_stddev"] = float(context.run_config["clipped_count_stddev"])
+            if dp == "ClientSideAdaptiveClipping":
+                strategy = DifferentialPrivacyClientSideAdaptiveClipping(strategy, **dp_config)
+            else:
+                strategy = DifferentialPrivacyServerSideAdaptiveClipping(strategy, **dp_config)
+        case "ClientSideFixedClipping" | "ServerSideFixedClipping":
+            dp_config["noise_multiplier"] = float(context.run_config["noise_multiplier"])
+            dp_config["clipping_norm"] = float(context.run_config["clipping_norm"])
+            dp_config["num_sampled_clients"] = min_available_clients
+            if dp == "ClientSideFixedClipping":
+                strategy = DifferentialPrivacyClientSideFixedClipping(strategy, **dp_config)
+            else:
+                strategy = DifferentialPrivacyServerSideFixedClipping(strategy, **dp_config)
+        case None:
+            # do nothing
+            pass
+        case _:
+            raise ValueError("Differential Privacy method not recognized")
+
     config = ServerConfig(num_rounds=num_rounds, round_timeout=None)
 
     return ServerAppComponents(strategy=strategy, config=config)

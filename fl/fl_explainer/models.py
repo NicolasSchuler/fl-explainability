@@ -16,4 +16,5 @@ def get_model() -> torch.nn.Module:
     n_features = model.features[-1].out_channels
     last_seq = nn.Sequential(nn.Dropout(p=0.2, inplace=False), nn.Linear(n_features, len(cifar10_classes)))
     model.classifier = last_seq
+
     return model

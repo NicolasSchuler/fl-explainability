@@ -102,29 +102,44 @@ else:
 )
 @click.option(
     "--partitioner",
-    type=click.Choice(
-        ["IID", "Dirichlet", "Natural", "Exponential", "Square", "Shard", "Linear", "Pathological", "InnerDirichlet"]
-    ),
+    type=click.Choice([
+        "IID",
+        "Dirichlet",
+        "Natural",
+        "Exponential",
+        "Square",
+        "Shard",
+        "Linear",
+        "Pathological",
+        "InnerDirichlet",
+    ]),
     required=True,
     help="Partitioner to be used for data partitioning",
 )
 @click.option(
     "--fl-algorithm",
-    type=click.Choice(
-        [
-            "FedAvg",
-            "FedProx",
-            "FedOpt",
-            "FedAdagrad",
-            "FedAdam",
-            "FedAvgM",
-            "FedMedian",
-            "FedTrimmedAvg",
-            "FedYogi",
-            "Krum",
-        ]
-    ),
+    type=click.Choice([
+        "FedAvg",
+        "FedProx",
+        "FedOpt",
+        "FedAvgM",
+        "FedMedian",
+        "FedTrimmedAvg",
+        "Krum",
+    ]),
     required=True,
+    help="Choose FL algorithm that used for the simulation",
+)
+@click.option(
+    "--dp",
+    type=click.Choice([
+        "ClientSideAdaptiveClipping",
+        "ClientSideFixedClipping",
+        "ServerSideAdaptiveClipping",
+        "ServerSideFixedClipping",
+    ]),
+    help="Activate Differential Privacy Mechanisms for the Simulation",
+    required=False,
 )
 @click.argument("client_fn", nargs=1, type=str)
 @click.argument("server_fn", nargs=1, type=str)

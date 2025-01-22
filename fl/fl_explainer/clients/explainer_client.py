@@ -15,11 +15,18 @@ from flwr.common import (
     FitRes,
     GetParametersIns,
     GetParametersRes,
+    NDArrays,
     Parameters,
     Status,
     ndarrays_to_parameters,
     parameters_to_ndarrays,
 )
+from flwr.common.differential_privacy import (
+    add_localdp_gaussian_noise_to_params,
+    compute_adaptive_clip_model_update,
+    compute_clip_model_update,
+)
+from flwr.common.differential_privacy_constants import KEY_NORM_BIT
 from flwr.common.logger import log
 from flwr_datasets import FederatedDataset
 from sklearn.metrics import accuracy_score
@@ -46,7 +53,7 @@ from fl_explainer.task import (
     test_validation_prediction,
     train,
 )
-from fl_explainer.utils import save_model
+from fl_explainer.utils import gpu_stats, save_model
 from fl_explainer.xai.explainer import Explainer
 
 
@@ -97,8 +104,10 @@ class FlowerClient(Client):
         self.explainer_metrics = explainer_metrics
         self.explainer_metrics_kwargs = explainer_metrics_kwargs
 
+    @gpu_stats(device=device)
     def fit(self, ins: FitIns) -> FitRes:
         server_round = int(ins.config["server_round"])
+        metrics = {"train_loss": 0.0, "val_loss": 0.0}
         log(INFO, f"[Client {self.partition_id}] fit, config: {ins.config}")
         model_path = (
             BASE_PATH / f"experiment-{self.run_id}/local.client.{self.partition_id}.round.{server_round}.model.pth"
@@ -115,8 +124,8 @@ class FlowerClient(Client):
         else:
             train_loss = train(self.net, self.trainloader, self.local_epochs, self.device)
 
-        ndarrays_updated = get_weights(self.net)
-        parameters_updated = ndarrays_to_parameters(ndarrays_updated)
+        # Perform Differential Privacy -> if before
+        self._differential_privacy(self._get_params(ins), get_weights(self.net), ins.config, metrics, True)
         valloader = load_validation_data(self.fds)
         self.net.eval()
         if self.explainer_methods:
@@ -147,18 +156,17 @@ class FlowerClient(Client):
 
         if self.store_model:
             save_model(self.net, model_path)
-
+        # Perform Differential Privacy -> if after
+        self._differential_privacy(self._get_params(ins), get_weights(self.net), ins.config, metrics, False)
         val_loss = accuracy_score(val_labels, np.argmax(val_predictions, 1))
-        #  -- End explanations
         status = Status(code=Code.OK, message="Success")
+        ndarrays_updated = get_weights(self.net)
+        parameters_updated = ndarrays_to_parameters(ndarrays_updated)
+        metrics["train_loss"] = train_loss
+        metrics["val_loss"] = val_loss
+        return FitRes(status=status, parameters=parameters_updated, num_examples=len(self.trainloader), metrics=metrics)
 
-        return FitRes(
-            status=status,
-            parameters=parameters_updated,
-            num_examples=len(self.trainloader),
-            metrics={"train_loss": train_loss, "val_loss": val_loss},
-        )
-
+    @gpu_stats(device=device)
     def evaluate(self, ins: EvaluateIns) -> EvaluateRes:
         log(INFO, f"[Client {self.partition_id}] evaluate, config: {ins.config}")
         # Deserialize parameters to NumPy ndarray's
@@ -188,6 +196,43 @@ class FlowerClient(Client):
             val_predictions=val_predictions,
         )
 
+    def _differential_privacy(self, server_to_client_params, client_to_server_params, config, metrics, before):
+        if "dp" in config:
+            log(INFO, "Performing Differential Privacy")
+            assert all(
+                k in config
+                for k in ["dp.order", "dp.mode", "dp.sensitivity", "dp.epsilon", "dp.delta", "clipping_norm"]
+            )
+            if config["dp.order"] == "before" and before or config["dp.order"] == "after" and not before:
+                if config["dp.mode"] == "adaptive":
+                    norm_bit = compute_adaptive_clip_model_update(
+                        client_to_server_params, server_to_client_params, float(config["clipping_norm"])
+                    )
+                    metrics[KEY_NORM_BIT] = norm_bit
+                elif config["dp.mode"] == "fixed":
+                    compute_clip_model_update(
+                        client_to_server_params, server_to_client_params, float(config["clipping_norm"])
+                    )
+                c2s_params_noise = add_localdp_gaussian_noise_to_params(
+                    ndarrays_to_parameters(client_to_server_params),
+                    float(config["dp.sensitivity"]),
+                    float(config["dp.epsilon"]),
+                    float(config["dp.delta"]),
+                )
+                noise_value = (
+                    float(config["dp.sensitivity"])
+                    * np.sqrt(2 * np.log(1.25 / float(config["dp.delta"])))
+                    / float(config["dp.epsilon"])
+                )
+
+                # Set new weights
+                set_weights(self.net, parameters_to_ndarrays(c2s_params_noise))
+                log(INFO, f"Local Differential Privacy Noise applied with: {noise_value}")
+            elif config["dp.order"] not in ["before", "after"]:
+                raise ValueError("Differential Privacy must be applied before generating explanations or after.")
+            else:
+                log(DEBUG, "Skipped performing Differential Privacy")
+
     def _calculate_metric(
         self,
         metric: ExplainerMetrics,
@@ -214,20 +259,25 @@ class FlowerClient(Client):
         )
         del metric_instance
 
-    def _get_params(self, ins: EvaluateIns | FitIns):
+    def _get_params(self, ins: EvaluateIns | FitIns) -> NDArrays:
         match ins.parameters.tensor_type:
             case "padded.numpy.ndarray":
                 return parameters_to_ndarrays(remove_padding_shm(ins))
             case "ray.store":
-                params = Parameters(
-                    tensors=cast(list[bytes], ray.get(cast(ray.ObjectRef, ins.parameters.tensors))),
-                    tensor_type="nump.ndarray",
-                )
+                params_tensors = ray.get(cast(ray.ObjectRef, ins.parameters.tensors))
+                # delete reference
                 del ins.parameters.tensors
+                params = Parameters(
+                    tensors=cast(list[bytes], params_tensors),
+                    tensor_type="numpy.ndarray",
+                )
+                ins.parameters = params
                 return parameters_to_ndarrays(params)
             case "numpy.ndarray":
                 ndarrays_original = parameters_to_ndarrays(ins.parameters)
                 return ndarrays_original
+            case _:
+                raise ValueError("paremeters.tensor_type not recognized")
 
     def get_parameters(self, ins: GetParametersIns) -> GetParametersRes:
         log(INFO, f"[Client {self.partition_id}] get_parameters")
