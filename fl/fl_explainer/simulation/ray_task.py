@@ -24,6 +24,7 @@ from fl_explainer.simulation.simulation import Simulation
 from fl_explainer.simulation.stubs import ClientManagerStub, ClientProxyStub
 from fl_explainer.task import load_fds
 from fl_explainer.utils import cleanup
+import torch
 
 
 class RayTaskSimulator(Simulation):
@@ -127,6 +128,7 @@ class RayTaskSimulator(Simulation):
                     f"Peak CPU Memory Usage in this FL Round: {peak_cpu_memory:.3f} (Gbyte)", italic=True, fg="green"
                 )
             )
+            torch.cuda.reset_peak_memory_stats()
         self._finalize()
 
     def _configure_fit(self, strategy: Strategy, server_round: int, init_params: Parameters, client_mng: ClientManager):

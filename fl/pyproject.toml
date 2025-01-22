@@ -42,10 +42,9 @@ dependencies = [
   "altair>=5.5.0",
   "vl-convert-python>=1.7.0",
   "ray>=2.40.0",
-  "opacus",
-  "captum",
   "lime",
   "cupy-cuda12x",
+  "captum>=0.7.0",
 ]
 keywords = [
   "Federated Learning",
@@ -70,8 +69,6 @@ dev-dependencies = [
 [tool.uv.sources]
 quantus = { git = "https://github.com/understandable-machine-intelligence-lab/Quantus.git" }
 shap = { git = "https://github.com/shap/shap.git" }
-opacus = { git = "https://github.com/pytorch/opacus.git" }
-captum = { git = "https://github.com/pytorch/captum.git" }
 grad-cam = { git = "https://github.com/jacobgil/pytorch-grad-cam.git" }
 lime = { git = "https://github.com/marcotcr/lime.git" }
 

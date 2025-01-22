@@ -114,6 +114,7 @@ def calc_shap_deepexplainer(
     attribution = np.transpose(shap_values, axes=(0, 4, 2, 3, 1))
     test_images_formatted = np.swapaxes(np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2)
     del e
+    assert not np.isnan(attribution).any()
     return AttributionExplanation(
         attribution,
         (test_images_formatted * 0.5 + 0.5),
@@ -147,6 +148,7 @@ def calc_shap_gradient_exaplainer(
     attribution = np.transpose(shap_values, axes=(0, 4, 2, 3, 1))
     test_images_formatted = np.swapaxes(np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2)
     del e
+    assert not np.isnan(attribution).any()
     return AttributionExplanation(
         attribution,
         (test_images_formatted * 0.5 + 0.5),
@@ -233,6 +235,7 @@ def _calc_captum_no_baseline(
     test_images_formatted = np.swapaxes(np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2)
     attribution = np.swapaxes(np.swapaxes(attribution, 1, -1), 1, 2)
 
+    assert not np.isnan(attribution).any()
     return AttributionExplanation(
         attribution,
         (test_images_formatted * 0.5 + 0.5),
@@ -290,6 +293,7 @@ def _calc_captum(
     test_images_formatted = np.swapaxes(np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2)
     attribution = np.swapaxes(np.swapaxes(attribution, 1, -1), 1, 2)
 
+    assert not np.isnan(attribution).any()
     return AttributionExplanation(
         attribution,
         (test_images_formatted * 0.5 + 0.5),
@@ -381,6 +385,7 @@ def calc_captum_guided_gradcam(
     test_images_formatted = np.swapaxes(np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2)
     attribution = np.swapaxes(np.swapaxes(attribution, 1, -1), 1, 2)
 
+    assert not np.isnan(attribution).any()
     return AttributionExplanation(
         attribution,
         (test_images_formatted * 0.5 + 0.5),
@@ -687,6 +692,7 @@ def calc_pytorch_gradcam_full(
 
     test_images_formatted = np.swapaxes(np.swapaxes(test_images, 1, -1), 1, 2)
 
+    assert not np.isnan(attribution).any()
     return AttributionExplanation(
         attribution,
         (test_images_formatted.detach().cpu() * 0.5 + 0.5),  # pyright: ignore
@@ -775,6 +781,7 @@ def _calc_pytorch_gradcam(
 
     test_images_formatted = np.swapaxes(np.swapaxes(test_images, 1, -1), 1, 2)
 
+    assert not np.isnan(attribution).any()
     return AttributionExplanation(
         attribution,
         (test_images_formatted.detach().cpu() * 0.5 + 0.5),  # pyright: ignore
@@ -821,8 +828,11 @@ def calc_python_lime(
         temp, _mask = explanation.get_image_and_mask(label, positive_only=False, num_features=5, hide_rest=True)
         att.append(torch.from_numpy(temp))
         predictions.append(net(test_images[i].unsqueeze(0).to(device)))
+
+    attribution = torch.stack(att).detach().cpu().numpy()
+    assert not np.isnan(attribution).any()
     return AttributionExplanation(
-        torch.stack(att).detach().cpu().numpy(),
+        attribution,
         test_images.detach().cpu().numpy(),
         test_labels.detach().cpu().numpy(),
         np.squeeze(torch.stack(predictions).detach().cpu().numpy(), 1),

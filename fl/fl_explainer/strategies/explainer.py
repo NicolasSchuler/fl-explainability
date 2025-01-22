@@ -71,6 +71,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             self.run_id = self.context.run_id
             self.partitioner = str(self.context.run_config["partitioner"])
             self.alpha = float(self.context.run_config["alpha"])
+            self.initial_parameters = kwargs["initial_parameters"]
             super().__init__(*pos_args, **kwargs)
 
         def evaluate(self, server_round, parameters):
@@ -81,8 +82,9 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             if server_round > 1:
                 # Load model
                 net = self.model_fn()
-                set_weights(net, parameters_ndarrays)
                 net.to(self.device)
+                set_weights(net, parameters_ndarrays)
+                net.eval()
                 num_clients = int(self.context.state.configs_records["config"]["num-clients"])  # pyright: ignore[reportArgumentType]
                 # Start evaluation on validation set
                 if self.fds is None:
@@ -91,7 +93,6 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                 val_labels, val_predictions = test_validation_prediction(net, valloader, self.device, self.batch_size)
                 self._save_validation_results(val_labels, val_predictions, server_round)
 
-                net.eval()
                 if self.explainer_methods:
                     for method in self.explainer_methods:
                         log(INFO, f"[Global] evaluate, explanation with: {method}, in Round {server_round}")
@@ -105,7 +106,6 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                         if self.explainer_metrics:
                             for metric in self.explainer_metrics:
                                 self._calculate_metric(net, metric, explainer, server_round, valloader)
-                        del explainer
                         cleanup()
 
                 if self.store_model:
@@ -171,7 +171,6 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                 BASE_PATH
                 / f"experiment-{self.run_id}/global.round.{server_round}.{metric}.{explainer._get_explainer_method()}",
             )
-            del metric_instance
 
     return ExplainerStrategy
 
