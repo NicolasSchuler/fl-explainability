@@ -1,3 +1,4 @@
+import numpy as np
 from collections import OrderedDict
 from pathlib import Path
 
@@ -177,14 +178,21 @@ def test(net, testloader, device):
     return loss, accuracy
 
 
+@torch.no_grad()
 def get_weights(net) -> list[NDArray]:
-    return [val.cpu().numpy() for _, val in net.state_dict().items()]
+    net.eval()
+    state = net.state_dict()
+    return [state[k].detach().cpu().numpy() for k in sorted(state)]
 
 
+@torch.no_grad()
 def set_weights(net, parameters: NDArrays):
-    params_dict = zip(net.state_dict().keys(), parameters)
-    state_dict = OrderedDict({k: torch.from_numpy(v) for k, v in params_dict})
-    net.load_state_dict(state_dict, strict=True)
+    net.eval()
+    sorted_keys = sorted(net.state_dict().keys())
+    dic = OrderedDict.fromkeys(sorted_keys)
+    for k, p in zip(dic.keys(), parameters):
+        dic[k] = torch.from_numpy(p)
+    net.load_state_dict(dic, strict=True)
 
 
 def check_shared_memory(ins):

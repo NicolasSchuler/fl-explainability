@@ -3,9 +3,18 @@ from multiprocessing import Process, shared_memory
 from multiprocessing.connection import Connection
 from typing import Optional, cast
 
-from click import Context
 from flwr.client import Client
-from flwr.common import EvaluateIns, EvaluateRes, FitIns, FitRes, GetParametersIns, GetParametersRes, Parameters, log
+from flwr.common import (
+    Context,
+    EvaluateIns,
+    EvaluateRes,
+    FitIns,
+    FitRes,
+    GetParametersIns,
+    GetParametersRes,
+    Parameters,
+    log,
+)
 
 from fl_explainer.common import ClientMethods, init
 from fl_explainer.utils import cleanup
@@ -19,6 +28,7 @@ class ClientSharedMemory(Client, Process):
         self.con = con
         self.client_fn = client_fn
         self.context = context
+        self.run_id = context.run_id
         self.id = id
         self.client: Optional[Client] = None
 
@@ -84,7 +94,7 @@ class ClientSharedMemory(Client, Process):
     def _send_shared_mem(self, res):
         padded_params = [tensor + b"\x01" for tensor in res.parameters.tensors]
         res.parameters.tensors = []
-        res_params_shm_name = f"result-client-{self.id}"
+        res_params_shm_name = f"result-client-{self.run_id}-{self.id}"
         res_params_shm = shared_memory.ShareableList(padded_params, name=res_params_shm_name)
         self.con.send((self.id, (res_params_shm_name, res)))
         return res_params_shm

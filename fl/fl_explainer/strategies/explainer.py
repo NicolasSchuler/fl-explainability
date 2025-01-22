@@ -8,7 +8,9 @@ from flwr.common import (
     Context,
     EvaluateIns,
     FitIns,
+    FitRes,
     Parameters,
+    Scalar,
     log,
     ndarrays_to_parameters,
     parameters_to_ndarrays,
@@ -72,25 +74,27 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             self.partitioner = str(self.context.run_config["partitioner"])
             self.alpha = float(self.context.run_config["alpha"])
             self.initial_parameters = kwargs["initial_parameters"]
+            self.net = self.model_fn()
+            self.net.to(self.device)
             super().__init__(*pos_args, **kwargs)
 
         def evaluate(self, server_round, parameters):
             log(INFO, f"[ROUND {server_round}] Evaluate Global Model")
             model_path = BASE_PATH / f"experiment-{self.run_id}/global.round.{server_round}.model.pth"
             parameters_ndarrays = parameters_to_ndarrays(parameters)
+            set_weights(self.net, parameters_ndarrays)
+            self.net.eval()
             # Don't evaluate first two rounds
             if server_round > 1:
                 # Load model
-                net = self.model_fn()
-                net.to(self.device)
-                set_weights(net, parameters_ndarrays)
-                net.eval()
                 num_clients = int(self.context.state.configs_records["config"]["num-clients"])  # pyright: ignore[reportArgumentType]
                 # Start evaluation on validation set
                 if self.fds is None:
                     self.fds = load_fds(num_clients, partitioner_str=self.partitioner, alpha=self.alpha)
                 valloader = load_validation_data(self.fds)
-                val_labels, val_predictions = test_validation_prediction(net, valloader, self.device, self.batch_size)
+                val_labels, val_predictions = test_validation_prediction(
+                    self.net, valloader, self.device, self.batch_size
+                )
                 self._save_validation_results(val_labels, val_predictions, server_round)
 
                 if self.explainer_methods:
@@ -101,15 +105,15 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                             explanation_path = (
                                 BASE_PATH / f"experiment-{self.run_id}/global.round.{server_round}.{method}"
                             )
-                            explanation = explainer.explain(net, valloader, self.device, timeit=True)
+                            explanation = explainer.explain(self.net, valloader, self.device, timeit=True)
                             explanation.save(explanation_path, True)
                         if self.explainer_metrics:
                             for metric in self.explainer_metrics:
-                                self._calculate_metric(net, metric, explainer, server_round, valloader)
+                                self._calculate_metric(self.net, metric, explainer, server_round, valloader)
                         cleanup()
 
                 if self.store_model:
-                    save_model(net, model_path)
+                    save_model(self.net, model_path)
                 # Make sure to delete objects
                 del valloader, val_predictions, val_labels
             cleanup()
@@ -140,6 +144,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             client_manager: ClientManager,
         ) -> list[tuple[ClientProxy, FitIns]]:
             # Set number of clients
+            self.initial_parameters = parameters
             self._set_number_clients(client_manager.num_available())
             fit_ins = super().configure_fit(server_round, parameters, client_manager)
             for _, ins in fit_ins:
@@ -171,6 +176,17 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                 BASE_PATH
                 / f"experiment-{self.run_id}/global.round.{server_round}.{metric}.{explainer._get_explainer_method()}",
             )
+
+        def initialize_parameters(self, client_manager: ClientManager) -> Optional[Parameters]:
+            return self.initial_parameters
+
+        def aggregate_fit(
+            self,
+            server_round: int,
+            results: list[tuple[ClientProxy, FitRes]],
+            failures: list[Union[tuple[ClientProxy, FitRes], BaseException]],
+        ) -> tuple[Optional[Parameters], dict[str, Scalar]]:
+            return super().aggregate_fit(server_round, results, failures)
 
     return ExplainerStrategy
 
