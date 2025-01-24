@@ -204,7 +204,7 @@ class Central(Strategy):
 
 
 @staticmethod
-def central_server_fn(context: Context, fds=None):
+def central_server_fn(context: Context, fds=None, algorithm: str = "", dp=None):
     num_rounds = int(context.run_config["num-server-rounds"])
     # Initialize model parameters
     ndarrays = get_weights(get_model())
