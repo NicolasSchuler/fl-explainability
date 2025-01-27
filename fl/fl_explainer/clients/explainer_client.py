@@ -114,12 +114,16 @@ class FlowerClient(Client):
         )
         params = self._get_params(ins)
         set_weights(self.net, params)
+        weight_decay = 0
+        if "weight_decay" in ins.config:
+            weight_decay = ins.config["weight_decay"]
+            log(INFO, f"Use weight_decay: {weight_decay}")
 
         if "semaphore" in self.context.node_config:
             semaphore = self.context.node_config.pop("semaphore")
             assert isinstance(semaphore, multiprocessing.synchronize.Semaphore)
             semaphore.acquire()  # type: ignore
-            train_loss = train(self.net, self.trainloader, self.local_epochs, self.device)
+            train_loss = train(self.net, self.trainloader, self.local_epochs, self.device, weight_decay=weight_decay)
             semaphore.release()  # type: ignore
         else:
             train_loss = train(self.net, self.trainloader, self.local_epochs, self.device)
@@ -302,10 +306,10 @@ def client_fn(
     client = FlowerClient(
         context,
         device,
-        explainer_methods,
-        explainer_methods_kwargs,
-        explainer_metrics,
-        explainer_metrics_kwargs,
+        [],
+        {},
+        [],
+        {},
         fds=fds,
         model_fn=get_model,
     ).to_client()

@@ -9,9 +9,9 @@ from fl_explainer.common import ExplainerMethods, ExplainerMetrics
 from fl_explainer.utils import perturb_fn_random_noise, perturb_fn_squares
 
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-N_PERTURB_SAMPLES = 100
+N_PERTURB_SAMPLES = 1000
 explainer_methods: List[ExplainerMethods] = [
-    ExplainerMethods.CAPTUM_SALIENCY,
+    # ExplainerMethods.CAPTUM_SALIENCY,
     # ExplainerMethods.CAPTUM_DEEPLIFT_SHAP,
     # ExplainerMethods.CAPTUM_GRADIENT_SHAP,
     # ExplainerMethods.PYTORCH_GRAD_CAM,
@@ -28,7 +28,7 @@ explainer_methods: List[ExplainerMethods] = [
     # ExplainerMethods.CAPTUM_GUIDED_BACKPROP,
     # ExplainerMethods.CAPTUM_INPUT_X_GRADIENT,
     # ExplainerMethods.CAPTUM_INTEGRATED_GRADIENTS,
-    # ExplainerMethods.CAPTUM_GUIDED_GRADCAM,
+    ExplainerMethods.CAPTUM_GUIDED_GRADCAM,
     # ExplainerMethods.PYTHON_LIME,
 ]
 explainer_methods_kwargs: Dict[ExplainerMethods, Dict] = {}
@@ -126,14 +126,14 @@ explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
     ExplainerMetrics.CAPTUM_INFIDELITY: {
         "perturb_func": perturb_fn_squares,
         "n_perturb_samples": N_PERTURB_SAMPLES,
-        "max_examples_per_batch": 128,
+        "max_examples_per_batch": 25,
         "normalize": True,
     },
     ExplainerMetrics.CAPTUM_SENSITIVITY: {
         "perturb_func": partial(perturb_fn_random_noise, device=device),
         "n_perturb_samples": N_PERTURB_SAMPLES,
-        "max_examples_per_batch": 32,  # very memory intensive
-        "perturb_radius": 0.003,
+        "max_examples_per_batch": 25,  # very memory intensive
+        "perturb_radius": 0.1,
         "norm_ord": "fro",
     },
 }

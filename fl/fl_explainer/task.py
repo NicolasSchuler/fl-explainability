@@ -131,11 +131,11 @@ def load_validation_data(fds: FederatedDataset):
     return fds.load_split("test")
 
 
-def train(net, trainloader, epochs: int, device):
+def train(net, trainloader, epochs: int, device, weight_decay=0):
     ("""Train the model on the training set.""",)
     net.to(device)  # move model to GPU if available
     criterion = torch.nn.CrossEntropyLoss().to(device)
-    optimizer = torch.optim.Adam(net.parameters(), lr=LR)
+    optimizer = torch.optim.Adam(net.parameters(), lr=LR, weight_decay=weight_decay)
     exp_lr_scheduler = lr_scheduler.StepLR(optimizer, step_size=7, gamma=0.1)
     scaler = torch.GradScaler(enabled=True)
     net.train()
