@@ -118,6 +118,8 @@ class Metric:
             # Sample from loader
             x_batch, y_batch, x_background, y_background = self._sample_from_loader(loader, sample_size, one_per_class)
         else:
+            # assert x_batch is not None
+            # assert y_batch is not None
             raise NotImplementedError("Direct input of x_batch currently not implemented")
         call_kwargs = {
             "model": self.model,

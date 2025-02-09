@@ -11,9 +11,9 @@ from fl_explainer.utils import perturb_fn_random_noise, perturb_fn_squares
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 N_PERTURB_SAMPLES = 1000
 explainer_methods: List[ExplainerMethods] = [
-    # ExplainerMethods.CAPTUM_SALIENCY,
-    # ExplainerMethods.CAPTUM_DEEPLIFT_SHAP,
-    # ExplainerMethods.CAPTUM_GRADIENT_SHAP,
+    ExplainerMethods.CAPTUM_SALIENCY,
+    ExplainerMethods.CAPTUM_DEEPLIFT_SHAP,
+    ExplainerMethods.CAPTUM_GRADIENT_SHAP,
     # ExplainerMethods.PYTORCH_GRAD_CAM,
     # ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS,
     # ExplainerMethods.PYTORCH_GRAD_CAM_X,
@@ -23,11 +23,11 @@ explainer_methods: List[ExplainerMethods] = [
     # ExplainerMethods.PYTORCH_GRAD_CAM_ABLATION,
     # ExplainerMethods.PYTORCH_GRAD_CAM_HIRES,
     # ExplainerMethods.PYTORCH_GRAD_CAM_SCORE,
-    # ExplainerMethods.CAPTUM_DEEPLIFT,
+    ExplainerMethods.CAPTUM_DEEPLIFT,
     # ExplainerMethods.CAPTUM_DECONVOLUTION,
-    # ExplainerMethods.CAPTUM_GUIDED_BACKPROP,
-    # ExplainerMethods.CAPTUM_INPUT_X_GRADIENT,
-    # ExplainerMethods.CAPTUM_INTEGRATED_GRADIENTS,
+    ExplainerMethods.CAPTUM_GUIDED_BACKPROP,
+    ExplainerMethods.CAPTUM_INPUT_X_GRADIENT,
+    ExplainerMethods.CAPTUM_INTEGRATED_GRADIENTS,
     ExplainerMethods.CAPTUM_GUIDED_GRADCAM,
     # ExplainerMethods.PYTHON_LIME,
 ]
@@ -35,8 +35,8 @@ explainer_methods_kwargs: Dict[ExplainerMethods, Dict] = {}
 explainer_metrics: List[ExplainerMetrics] = [
     # ExplainerMetrics.CAPTUM_ATTACK_COMPARATOR,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_SELECTIVITY,
-    ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION,
-    ExplainerMetrics.QUANTUS_FAITHFULNESS_ESTIMATE,
+    # ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION,
+    # ExplainerMetrics.QUANTUS_FAITHFULNESS_ESTIMATE,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_ROAD,
     ExplainerMetrics.QUANTUS_COMPLEXITY_SPARSENESS,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_PIXEL_FLIPPING,
@@ -44,10 +44,10 @@ explainer_metrics: List[ExplainerMetrics] = [
     ExplainerMetrics.CAPTUM_INFIDELITY,
     ExplainerMetrics.IROF,
     ExplainerMetrics.IAUC,
-    ExplainerMetrics.QUANTUS_RANDOMISATION_MPRT,  # NOT FOR LONG TAKING METHODS
-    ExplainerMetrics.QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE,  # NOT FOR LONG TAKING METHODS
-    ExplainerMetrics.QUANTUS_ROBUSTNESS_AVG_SENSITIVITY,  # NOT FOR LONG TAKING METHODS
+    # ExplainerMetrics.QUANTUS_RANDOMISATION_MPRT,  # NOT FOR LONG TAKING METHODS
+    # ExplainerMetrics.QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE,  # NOT FOR LONG TAKING METHODS
     ExplainerMetrics.CAPTUM_SENSITIVITY,  # NOT FOR LONG TAKING METHODS
+    # ExplainerMetrics.QUANTUS_ROBUSTNESS_AVG_SENSITIVITY,  # NOT FOR LONG TAKING METHODS
 ]
 explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
     ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION: {
@@ -75,7 +75,7 @@ explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
         "upper_bound": 0.8,
         "norm_numerator": quantus.norm_func.l2_norm,
         "norm_denominator": quantus.norm_func.fro_norm,
-        "perturb_func": quantus.uniform_noise,
+        "perturb_func": quantus.perturb_func.uniform_noise,
         "similarity_func": quantus.difference,
         "normalise": True,
     },

@@ -118,15 +118,7 @@ else:
 )
 @click.option(
     "--fl-algorithm",
-    type=click.Choice([
-        "FedAvg",
-        "FedProx",
-        "FedOpt",
-        "FedAvgM",
-        "FedMedian",
-        "FedTrimmedAvg",
-        "Krum",
-    ]),
+    type=click.Choice(["FedAvg", "FedProx", "FedOpt", "FedAvgM", "FedMedian", "FedTrimmedAvg", "Krum", "FedXAI"]),
     required=True,
     help="Choose FL algorithm that used for the simulation",
 )

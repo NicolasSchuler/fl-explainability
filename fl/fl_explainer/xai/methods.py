@@ -72,7 +72,7 @@ def _generate_background_images(loader, device) -> Tuple[torch.Tensor, torch.Ten
 def _reconcile_test_images(
     loader, x_batch: Optional[torch.Tensor] = None, y_batch: Optional[torch.Tensor] = None, device="cpu"
 ):
-    if loader is None:
+    if loader is None or (x_batch is not None and y_batch is not None):
         assert x_batch is not None and y_batch is not None
         assert isinstance(x_batch, torch.Tensor) and isinstance(y_batch, torch.Tensor)
         return (x_batch.to(device).requires_grad_(), y_batch.to(device))

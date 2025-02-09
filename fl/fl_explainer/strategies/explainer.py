@@ -1,7 +1,9 @@
 from logging import DEBUG, INFO
 from typing import Callable, Dict, List, Optional, Type, Union
 
+from fl_explainer.strategies.optimize import FedXAI
 import numpy as np
+from scipy.stats import spearmanr
 import torch
 from flwr.common import (
     ConfigsRecord,
@@ -76,11 +78,12 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             self.initial_parameters = kwargs["initial_parameters"]
             self.net = self.model_fn()
             self.net.to(self.device)
+            self.explanations = {}
             super().__init__(*pos_args, **kwargs)
 
         def evaluate(self, server_round, parameters):
             log(INFO, f"[ROUND {server_round}] Evaluate Global Model")
-            model_path = BASE_PATH / f"experiment-{self.run_id}/global.round.{server_round}.model.pth"
+            model_path = BASE_PATH / f"experiment-{self.run_id}/global.round.{server_round}.model.safetensors"
             parameters_ndarrays = parameters_to_ndarrays(parameters)
             set_weights(self.net, parameters_ndarrays)
             self.net.eval()
@@ -106,6 +109,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                                 BASE_PATH / f"experiment-{self.run_id}/global.round.{server_round}.{method}"
                             )
                             explanation = explainer.explain(self.net, valloader, self.device, timeit=True)
+                            self.explanations[server_round] = explanation
                             explanation.save(explanation_path, True)
                         if self.explainer_metrics:
                             for metric in self.explainer_metrics:
@@ -146,10 +150,26 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             # Set number of clients
             self.initial_parameters = parameters
             self._set_number_clients(client_manager.num_available())
+            decay = self._calculate_decay(server_round)
             fit_ins = super().configure_fit(server_round, parameters, client_manager)
             for _, ins in fit_ins:
                 ins.config.update({"server_round": server_round})
+                ins.config.update({"weight_decay": 0})
             return fit_ins
+
+        def _calculate_decay(self, server_round):
+            if len(self.explanations) < 2:
+                return 0
+            else:
+                ex_new = self.explanations[server_round - 1]
+                ex_old = self.explanations[server_round - 2]
+
+                cors = []
+                for i in range(10):
+                    im0 = ex_new.attribution[i]
+                    im1 = ex_old.attribution[i]
+                    cors.append(spearmanr(im0, im1, axis=None).statistic)
+                return float(1 - np.mean(cors)) / 100
 
         def _save_validation_results(self, val_labels, val_predictions, server_round):
             np.savez_compressed(
@@ -202,6 +222,7 @@ def explainer_server_fn(context: Context, fds=None, algorithm: str = "FedAvg", d
     # Initialize model parameters
     ndarrays = get_weights(get_model())
     parameters = ndarrays_to_parameters(ndarrays)
+    run_id = context.run_id
 
     config = {}
     base_strategy = None
@@ -232,6 +253,10 @@ def explainer_server_fn(context: Context, fds=None, algorithm: str = "FedAvg", d
             base_strategy = Krum
             config["num_malicious_clients"] = int(context.run_config["num_malicious_clients"])
             config["num_clients_to_keep"] = int(context.run_config["num_clients_to_keep"])
+        case "FedXAI":
+            base_strategy = FedXAI
+            config["run_id"] = run_id
+            config["distance"] = str(context.run_config["distance"])
 
     ExplainerStrategy = generate_explainer_strategy(base_strategy)  # type: ignore
     strategy = ExplainerStrategy(

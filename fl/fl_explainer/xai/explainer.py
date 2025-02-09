@@ -1,6 +1,6 @@
 import time
 from abc import ABC, abstractmethod
-from typing import Callable
+from typing import Any, Callable, Optional
 
 import torch
 
@@ -10,7 +10,15 @@ from fl_explainer.xai.explanation import Explanation
 
 class Explainer(ABC):
     @abstractmethod
-    def explain(self, net, loader, device: torch.device) -> Explanation:
+    def explain(
+        self,
+        net,
+        loader,
+        device: torch.device,
+        timeit: Optional[bool] = False,
+        x_batch: Optional[Any] = None,
+        y_batch: Optional[Any] = None,
+    ) -> Explanation:
         pass
 
     @abstractmethod
@@ -33,10 +41,17 @@ class Explainer(ABC):
                 self.method = method
                 self._explain = method.get_calculate_func()
 
-            def explain(self, net, loader, device: torch.device, timeit: bool = False) -> Explanation:
+            def explain(
+                self, net, loader, device: torch.device, timeit: bool = False, x_batch=None, y_batch=None
+            ) -> Explanation:
                 if timeit:
                     start = time.perf_counter()
-                    result = self._explain(net, loader, device)
+                    if loader is not None:
+                        result = self._explain(net, loader, device)
+                    elif x_batch is not None and y_batch is not None:
+                        result = self._explain(net, None, device, x_batch, y_batch)
+                    else:
+                        raise ValueError("Both loader and x_batch, x_batch can not be None!")
                     end = time.perf_counter()
                     result.start_time = start
                     result.end_time = end

@@ -10,6 +10,7 @@ from captum.metrics import infidelity_perturb_func_decorator
 from flwr.common import log
 
 from fl_explainer.exceptions import NotSupported
+from safetensors.torch import save_model as sm
 
 
 # Wrapper functions
@@ -60,8 +61,7 @@ def cleanup():
 @staticmethod
 def save_model(net: torch.nn.Module, filepath: Path):
     """Saves PyTorch model `net` to `filepath`"""
-    assert filepath.exists()
-    torch.save(net.state_dict(), filepath)
+    sm(net, filepath)
 
 
 @staticmethod
@@ -106,6 +106,10 @@ def perturb_fn_squares(inputs: torch.Tensor):
     Raises:
         NotSupported: If `inputs` Tensor format is not supported format (see code)
     """
+    return _perturb_fn_squares(inputs)
+
+
+def _perturb_fn_squares(inputs: torch.Tensor):
     device = inputs.get_device()
     c, w, h = None, None, None
     if inputs.ndim == 3:

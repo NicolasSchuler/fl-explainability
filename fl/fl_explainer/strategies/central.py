@@ -142,7 +142,7 @@ class Central(Strategy):
         )
         valloader = load_validation_data(self.fds)
         log(INFO, f"[ROUND {server_round}] Global Model Fit")
-        model_path = BASE_PATH / f"experiment-{self.run_id}/global.round.{server_round}.model.pth"
+        model_path = BASE_PATH / f"experiment-{self.run_id}/global.round.{server_round}.model.safetensors"
         train_loss = train(self.model, trainloader, self.local_epochs, self.device)
         self._update_params()
         log(INFO, f"[ROUND {server_round}] Global Model Test")
