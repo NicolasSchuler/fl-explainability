@@ -283,3 +283,4 @@ def init():
 
     # ignore depreaction warning from shap `np.inexact` or `np.floating`
     warnings.filterwarnings("ignore", category=DeprecationWarning)
+    warnings.filterwarnings("ignore", category=UserWarning)

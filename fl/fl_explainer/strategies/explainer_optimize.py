@@ -41,7 +41,6 @@ from fl_explainer.models import get_model
 from fl_explainer.settings import (
     device,
     explainer_methods,
-    explainer_methods_kwargs,
     explainer_metrics,
     explainer_metrics_kwargs,
 )
@@ -99,7 +98,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                 )
                 self._save_validation_results(val_labels, val_predictions, server_round)
                 exp_list = [
-                    Explainer.create_explainer(method, **self.explainer_methods_kwargs.get(method, {}))
+                    Explainer.create_explainer(method, self.explainer_methods_kwargs.get(method, {}))
                     for method in self.explainer_methods
                 ]
                 opt = MetricsOptimizer(
@@ -183,7 +182,17 @@ def explainer_server_fn(context: Context, fds=None, algorithm: str = "FedAvg", d
     ndarrays = get_weights(get_model())
     parameters = ndarrays_to_parameters(ndarrays)
     run_id = context.run_id
-
+    explainer_methods_kwargs = {
+        ExplainerMethods.PYTORCH_GRAD_CAM: {"return_rgb": True},
+        ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS: {"return_rgb": True},
+        ExplainerMethods.PYTORCH_GRAD_CAM_X: {"return_rgb": True},
+        ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN: {"return_rgb": True},
+        ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN_GRAD: {"return_rgb": True},
+        ExplainerMethods.PYTORCH_GRAD_CAM_KPCA: {"return_rgb": True},
+        ExplainerMethods.PYTORCH_GRAD_CAM_ABLATION: {"return_rgb": True},
+        ExplainerMethods.PYTORCH_GRAD_CAM_HIRES: {"return_rgb": True},
+        ExplainerMethods.PYTORCH_GRAD_CAM_SCORE: {"return_rgb": True},
+    }
     config = {}
     base_strategy = None
     # Choose FL-Algorithm

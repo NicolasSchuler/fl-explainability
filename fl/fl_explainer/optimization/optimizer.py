@@ -7,8 +7,6 @@ from fl_explainer.constants import IROF_SEGMENTS_SIZE, LR, SEED
 from fl_explainer.metrics.irof.scoring_metric import Measures
 from fl_explainer.metrics.metrics import Metric
 from fl_explainer.utils import ceil_and_floor, cleanup, perturb_fn_random_noise
-from flwr.common import log
-from logging import INFO
 from fl_explainer.xai.explainer import Explainer
 from fl_explainer.xai.explanation import AttributionExplanation, Explanation
 import quantus
@@ -40,7 +38,6 @@ from art.attacks.evasion import (
 )
 from scipy import integrate
 import csv
-from quantus.helpers.perturbation_utils import make_changed_prediction_indices_func
 from scipy.special import logsumexp
 from fl_explainer.xai.methods import _generate_background_images
 
@@ -106,7 +103,6 @@ class MetricsOptimizer(OptimizerStrategy):
             # x = explanation.attribution
             # explanation.attribution = (x - x.mean(axis=(0, 1, 2), keepdims=True)) / x.std(axis=(0, 1, 2), keepdims=True)
             explanation.attribution = (explanation.attribution - 0.5) / 0.5
-            print(explanation.attribution.shape)
             test_images.append(explanation.test_images)
             test_labels.append(explanation.test_labels)
             explanations.append(explanation.attribution)  # type: ignore
@@ -300,7 +296,7 @@ class MetricsOptimizer(OptimizerStrategy):
                         # Just choose best -> minimum
                         w[r.argmin(0), np.arange(10)] = 1.0
                         for c in later:
-                            assert w[:, c].shape == (explainers,)
+                            assert w[:, c].shape == (len(explainers),)
                             weights[ExplainerMetrics.CAPTUM_INFIDELITY][c] = w[:, c]
 
                 case ExplainerMetrics.QUANTUS_FAITHFULNESS_ROAD:

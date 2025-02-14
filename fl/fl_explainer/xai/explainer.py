@@ -1,3 +1,4 @@
+from functools import partial
 import time
 from abc import ABC, abstractmethod
 from typing import Any, Callable, Optional
@@ -42,7 +43,10 @@ class Explainer(ABC):
                 if self.method == ExplainerMethods.CUSTOM_AGGREGATE:
                     self._explain = method.get_calculate_func(kwargs)
                 else:
-                    self._explain = method.get_calculate_func()
+                    if "return_rgb" in method_kwargs:
+                        self._explain = partial(method.get_calculate_func(), return_rgb=True)
+                    else:
+                        self._explain = method.get_calculate_func()
 
             def explain(
                 self, net, loader, device: torch.device, timeit: bool = False, x_batch=None, y_batch=None
