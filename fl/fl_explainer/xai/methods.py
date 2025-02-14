@@ -39,6 +39,8 @@ from fl_explainer.task import cifar10_classes, pytorch_transforms, zero_grad
 from fl_explainer.utils import timeit
 from fl_explainer.xai.explanation import AttributionExplanation
 
+INTERNAL_BATCH_SIZE = 10
+
 
 def _generate_test_images(loader, device) -> Tuple[torch.Tensor, torch.Tensor]:
     idxs = {}
@@ -104,22 +106,37 @@ def calc_shap_deepexplainer(
     background_images, background_labels = _reconcile_background_images(
         loader, background_images, background_labels, device
     )
-    with torch.enable_grad():
-        e = shap.DeepExplainer(net, background_images)
-        # num_samples X input_shape X num_model_outputs
-        shap_values = e.shap_values(test_images)
-    predictions = net(test_images).detach().cpu().numpy()
-    log(DEBUG, f"SHAP-VALUES: {shap_values.shape}")  # type: ignore
-    # num_samples X num_model_outputs X Input shape (w,h,c)
-    attribution = np.transpose(shap_values, axes=(0, 4, 2, 3, 1))
-    test_images_formatted = np.swapaxes(np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2)
-    del e
+
+    test_images_vb = torch.split(test_images, INTERNAL_BATCH_SIZE, dim=0)
+    test_labels_vb = torch.split(test_labels, INTERNAL_BATCH_SIZE, dim=0)
+    att = []
+    preds = []
+    img_formatted = []
+
+    for img, target in zip(test_images_vb, test_labels_vb):
+        with torch.enable_grad():
+            e = shap.DeepExplainer(net, background_images)
+            # num_samples X input_shape X num_model_outputs
+            shap_values = e.shap_values(img)
+        predictions = net(img).detach().cpu().numpy()
+        log(DEBUG, f"SHAP-VALUES: {shap_values.shape}")  # type: ignore
+        # num_samples X num_model_outputs X Input shape (w,h,c)
+        attribution = np.transpose(shap_values, axes=(0, 4, 2, 3, 1))
+        test_images_formatted = np.swapaxes(np.swapaxes(img.detach().cpu().numpy(), 1, -1), 1, 2)
+        del e
+        att.append(attribution)
+        preds.append(predictions)
+        img_formatted.append(test_images_formatted)
+    attribution = np.concatenate(att)
+    preds = np.concatenate(preds)
+    imgs = np.concatenate(img_formatted)
+
     assert not np.isnan(attribution).any()
     return AttributionExplanation(
         attribution,
-        (test_images_formatted * 0.5 + 0.5),
+        (imgs * 0.5 + 0.5),
         test_labels.detach().cpu().numpy(),
-        predictions,
+        preds,
     )
 
 
@@ -138,22 +155,39 @@ def calc_shap_gradient_exaplainer(
     background_images, background_labels = _reconcile_background_images(
         loader, background_images, background_labels, device
     )
-    with torch.enable_grad():
-        e = shap.GradientExplainer(net, background_images, batch_size=50)
-        # num_samples X input_shape X num_model_outputs
-        shap_values = e.shap_values(test_images)
-    predictions = net(test_images).detach().cpu().numpy()
-    log(DEBUG, f"SHAP-VALUES: {shap_values.shape}")  # type: ignore
-    # num_samples X num_model_outputs X Input shape (w,h,c)
-    attribution = np.transpose(shap_values, axes=(0, 4, 2, 3, 1))
-    test_images_formatted = np.swapaxes(np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2)
-    del e
+
+    test_images_vb = torch.split(test_images, INTERNAL_BATCH_SIZE, dim=0)
+    test_labels_vb = torch.split(test_labels, INTERNAL_BATCH_SIZE, dim=0)
+
+    att = []
+    preds = []
+    img_formatted = []
+
+    for img, target in zip(test_images_vb, test_labels_vb):
+        with torch.enable_grad():
+            e = shap.GradientExplainer(net, background_images, batch_size=50)
+            # num_samples X input_shape X num_model_outputs
+            shap_values = e.shap_values(img)
+        predictions = net(img).detach().cpu().numpy()
+        log(DEBUG, f"SHAP-VALUES: {shap_values.shape}")  # type: ignore
+        # num_samples X num_model_outputs X Input shape (w,h,c)
+        attribution = np.transpose(shap_values, axes=(0, 4, 2, 3, 1))
+        test_images_formatted = np.swapaxes(np.swapaxes(img.detach().cpu().numpy(), 1, -1), 1, 2)
+        del e
+        att.append(attribution)
+        preds.append(preds)
+        img_formatted.append(test_images_formatted)
+
+    attribution = np.concatenate(att)
+    preds = np.concatenate(preds)
+    imgs = np.concatenate(img_formatted)
+
     assert not np.isnan(attribution).any()
     return AttributionExplanation(
         attribution,
-        (test_images_formatted * 0.5 + 0.5),
+        (imgs * 0.5 + 0.5),
         test_labels.detach().cpu().numpy(),
-        predictions,
+        preds,
     )
 
 
@@ -229,18 +263,32 @@ def _calc_captum_no_baseline(
     zero_grad(net)
     cap = method(net)
     test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch, device)
-    targets = test_labels
-    attribution = (cap.attribute(inputs=test_images, target=targets)).detach().cpu().numpy()
-    predictions = net(test_images).detach().cpu().numpy()
-    test_images_formatted = np.swapaxes(np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2)
-    attribution = np.swapaxes(np.swapaxes(attribution, 1, -1), 1, 2)
+    # Virtual Batching
+    test_images_vb = torch.split(test_images, INTERNAL_BATCH_SIZE, dim=0)
+    test_labels_vb = torch.split(test_labels, INTERNAL_BATCH_SIZE, dim=0)
+    att = []
+    preds = []
+    img_formatted = []
+
+    for img, target in zip(test_images_vb, test_labels_vb):
+        attribution = (cap.attribute(inputs=img, target=target)).detach().cpu().numpy()
+        predictions = net(img).detach().cpu().numpy()
+        test_images_formatted = np.swapaxes(np.swapaxes(img.detach().cpu().numpy(), 1, -1), 1, 2)
+        attribution = np.swapaxes(np.swapaxes(attribution, 1, -1), 1, 2)
+        att.append(attribution)
+        preds.append(predictions)
+        img_formatted.append(test_images_formatted)
+
+    attribution = np.concatenate(att)
+    preds = np.concatenate(preds)
+    imgs = np.concatenate(img_formatted)
 
     assert not np.isnan(attribution).any()
     return AttributionExplanation(
         attribution,
-        (test_images_formatted * 0.5 + 0.5),
+        (imgs * 0.5 + 0.5),
         test_labels.detach().cpu().numpy(),
-        predictions,
+        preds,
     )
 
 
@@ -277,28 +325,36 @@ def _calc_captum(
     background_labels=None,
 ) -> AttributionExplanation:
     zero_grad(net)
-    deeplift_shap = method(net)
+    m = method(net)
     test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch, device)
     background_images, background_labels = _reconcile_background_images(
         loader, background_images, background_labels, device
     )
-    targets = test_labels
-    attribution = (
-        (deeplift_shap.attribute(inputs=test_images, target=targets, baselines=background_images))
-        .detach()
-        .cpu()
-        .numpy()
-    )
-    predictions = net(test_images).detach().cpu().numpy()
-    test_images_formatted = np.swapaxes(np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2)
-    attribution = np.swapaxes(np.swapaxes(attribution, 1, -1), 1, 2)
+    test_images_vb = torch.split(test_images, INTERNAL_BATCH_SIZE, dim=0)
+    test_labels_vb = torch.split(test_labels, INTERNAL_BATCH_SIZE, dim=0)
+    att = []
+    preds = []
+    img_formatted = []
+
+    for img, target in zip(test_images_vb, test_labels_vb):
+        attribution = (m.attribute(inputs=img, target=target, baselines=background_images)).detach().cpu().numpy()
+        predictions = net(img).detach().cpu().numpy()
+        test_images_formatted = np.swapaxes(np.swapaxes(img.detach().cpu().numpy(), 1, -1), 1, 2)
+        attribution = np.swapaxes(np.swapaxes(attribution, 1, -1), 1, 2)
+        att.append(attribution)
+        preds.append(predictions)
+        img_formatted.append(test_images_formatted)
+
+    attribution = np.concatenate(att)
+    preds = np.concatenate(preds)
+    imgs = np.concatenate(img_formatted)
 
     assert not np.isnan(attribution).any()
     return AttributionExplanation(
         attribution,
-        (test_images_formatted * 0.5 + 0.5),
+        (imgs * 0.5 + 0.5),
         test_labels.detach().cpu().numpy(),
-        predictions,
+        preds,
     )
 
 
@@ -377,20 +433,31 @@ def calc_captum_guided_gradcam(
     zero_grad(net)
     cap = GuidedGradCam(net, layer=net.features[0][0])
     test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch, device)
-    targets = test_labels
-
+    test_images_vb = torch.split(test_images, INTERNAL_BATCH_SIZE, dim=0)
+    test_labels_vb = torch.split(test_labels, INTERNAL_BATCH_SIZE, dim=0)
+    att = []
+    preds = []
+    img_formatted = []
     # Baselines is black image see original paper
-    attribution = (cap.attribute(inputs=test_images, target=targets)).detach().cpu().numpy()
-    predictions = net(test_images).detach().cpu().numpy()
-    test_images_formatted = np.swapaxes(np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2)
-    attribution = np.swapaxes(np.swapaxes(attribution, 1, -1), 1, 2)
+    for img, target in zip(test_images_vb, test_labels_vb):
+        attribution = (cap.attribute(inputs=img, target=target)).detach().cpu().numpy()
+        predictions = net(img).detach().cpu().numpy()
+        test_images_formatted = np.swapaxes(np.swapaxes(img.detach().cpu().numpy(), 1, -1), 1, 2)
+        attribution = np.swapaxes(np.swapaxes(attribution, 1, -1), 1, 2)
+        att.append(attribution)
+        preds.append(predictions)
+        img_formatted.append(test_images_formatted)
+
+    attribution = np.concatenate(att)
+    preds = np.concatenate(preds)
+    imgs = np.concatenate(img_formatted)
 
     assert not np.isnan(attribution).any()
     return AttributionExplanation(
         attribution,
-        (test_images_formatted * 0.5 + 0.5),
+        (imgs * 0.5 + 0.5),
         test_labels.detach().cpu().numpy(),
-        predictions,
+        preds,
     )
 
 
@@ -682,22 +749,37 @@ def calc_pytorch_gradcam_full(
     test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch, device)
     predictions = None
 
-    with torch.enable_grad():
-        with FullGrad(model=net, target_layers=[]) as cam:
-            targets = [ClassifierOutputTarget(test_labels[i]) for i in range(len(test_labels))]
-            attribution = cam(test_images, targets=targets)  # type:ignore
-            predictions = cam.outputs
-    if return_raw:
-        return test_images, attribution, targets
+    test_images_vb = torch.split(test_images, INTERNAL_BATCH_SIZE, dim=0)
+    test_labels_vb = torch.split(test_labels, INTERNAL_BATCH_SIZE, dim=0)
 
-    test_images_formatted = np.swapaxes(np.swapaxes(test_images, 1, -1), 1, 2)
+    att = []
+    preds = []
+    img_formatted = []
+
+    for img, target in zip(test_images_vb, test_labels_vb):
+        with torch.enable_grad():
+            with FullGrad(model=net, target_layers=[]) as cam:
+                targets = [ClassifierOutputTarget(target[i]) for i in range(len(target))]
+                attribution = cam(img, targets=targets)  # type:ignore
+                predictions = cam.outputs.detach().cpu().numpy()
+                att.append(attribution)
+                preds.append(predictions)
+
+        test_images_formatted = np.swapaxes(np.swapaxes(img, 1, -1), 1, 2)
+        img_formatted.append(test_images_formatted)
+
+    attribution = np.concatenate(att)
+    if return_raw:
+        return test_images, attribution, test_labels
+    preds = np.concatenate(preds)
+    imgs = np.concatenate(img_formatted)
 
     assert not np.isnan(attribution).any()
     return AttributionExplanation(
         attribution,
-        (test_images_formatted.detach().cpu() * 0.5 + 0.5),  # pyright: ignore
+        (imgs * 0.5 + 0.5),  # pyright: ignore
         test_labels.detach().cpu().numpy(),
-        predictions.detach().cpu().numpy(),
+        preds,
     )
 
 
@@ -770,23 +852,37 @@ def _calc_pytorch_gradcam(
     test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch, device)
     predictions = None
 
-    with torch.enable_grad():
-        with method(model=net, target_layers=target_layers) as cam:
-            targets = [ClassifierOutputTarget(int(test_labels[i])) for i in range(len(test_labels))]
-            attribution = cam(test_images, targets=targets, eigen_smooth=True)
-            predictions = cam.outputs
+    test_images_vb = torch.split(test_images, INTERNAL_BATCH_SIZE, dim=0)
+    test_labels_vb = torch.split(test_labels, INTERNAL_BATCH_SIZE, dim=0)
 
+    att = []
+    preds = []
+    img_formatted = []
+
+    for img, target in zip(test_images_vb, test_labels_vb):
+        with torch.enable_grad():
+            with method(model=net, target_layers=target_layers) as cam:
+                targets = [ClassifierOutputTarget(int(target[i])) for i in range(len(target))]
+                attribution = cam(img, targets=targets, eigen_smooth=True)
+                predictions = cam.outputs.detach().cpu().numpy()
+                att.append(attribution)
+                preds.append(predictions)
+        test_images_formatted = np.swapaxes(np.swapaxes(img.detach().cpu().numpy(), 1, -1), 1, 2)
+        img_formatted.append(test_images_formatted)
+
+    attribution = np.concatenate(att)
     if return_raw:
-        return test_images, attribution, targets
+        return test_images, attribution, test_labels  # targets
 
-    test_images_formatted = np.swapaxes(np.swapaxes(test_images, 1, -1), 1, 2)
+    preds = np.concatenate(preds)
+    imgs = np.concatenate(img_formatted)
 
     assert not np.isnan(attribution).any()
     return AttributionExplanation(
         attribution,
-        (test_images_formatted.detach().cpu() * 0.5 + 0.5),  # pyright: ignore
+        (imgs * 0.5 + 0.5),  # pyright: ignore
         test_labels.detach().cpu().numpy(),
-        predictions.detach().cpu().numpy(),
+        preds,
     )
 
 
@@ -837,3 +933,62 @@ def calc_python_lime(
         test_labels.detach().cpu().numpy(),
         np.squeeze(torch.stack(predictions).detach().cpu().numpy(), 1),
     )
+
+
+@timeit
+def custom_explainer(
+    net,
+    loader,
+    device,
+    x_batch=None,
+    y_batch=None,
+    background_images=None,
+    background_labels=None,
+    weights=None,
+    explainers=None,
+):
+    assert weights is not None
+    assert explainers is not None
+    assert all([len(weights[k]) == len(explainers) for k in weights.keys()])
+    assert all([not np.any(np.isnan(weights[k])) for k in weights.keys()])
+
+    explanations = []
+    test_images = []
+    test_labels = []
+    predictions = []
+    skipped = 0
+    for idx, e in enumerate(explainers):
+        if all([weights[k][idx] == 0.0 for k in weights.keys()]):
+            skipped += 1
+            # Explainer does not contribute to the explanation -> skip
+            continue
+        if loader is None:
+            explanation = e.explain_with_input(
+                net, device, x_batch, y_batch, background_images, background_labels, timeit=False
+            )
+        else:
+            explanation = e.explain(net, loader, device)
+        # Undo post-processing
+        explanation.test_images = (np.swapaxes(np.swapaxes(explanation.test_images, 2, 1), -1, 1) - 0.5) * 2
+        explanation.attribution = np.swapaxes(np.swapaxes(explanation.attribution, 2, 1), -1, 1)
+        # Norm attribution
+        explanation.attribution = explanation.attribution - 0.5 / 0.5
+        for idx_l, i in enumerate(explanation.test_labels):
+            explanation.attribution[idx_l] = weights[i][idx] * explanation.attribution[idx_l]
+        test_images.append(explanation.test_images)
+        test_labels.append(explanation.test_labels)
+        explanations.append(explanation.attribution)  # type
+        predictions.append(explanation.attribution_predictions)
+
+    assert all(np.array_equal(test_images[0], t) for t in test_images)
+    assert all(np.array_equal(test_labels[0], t) for t in test_labels)
+    assert len(explanations) == len(explainers) - skipped
+    assert len(explanations[0]) == len(test_images[0])
+
+    attribution = np.array(explanations).sum(axis=0)
+    test_images_formatted = np.swapaxes(np.swapaxes(test_images[0], 1, -1), 1, 2)
+    attribution = np.swapaxes(np.swapaxes(attribution, 1, -1), 1, 2)
+    prediction = np.mean(np.array(predictions), axis=0)
+
+    assert not np.any(np.isnan(attribution))
+    return AttributionExplanation(attribution, test_images_formatted, test_labels[0], prediction)

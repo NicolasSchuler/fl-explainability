@@ -152,6 +152,8 @@ def simulation(**kwargs):
     os.environ["OMP_NUM_THREADS"] = str(kwargs["num_threads"])
     os.environ["OPENBLAS_NUM_THREADS"] = str(kwargs["num_threads"])
     os.environ["MKL_NUM_THREADS"] = str(kwargs["num_threads"])
+    # Use offline datasets
+    os.environ["HF_DATASETS_OFFLINE"] = "1"
     torch.set_num_threads(kwargs["num_threads"])
 
     pyproject_path = Path(os.path.dirname(__file__)) / "../pyproject.toml"

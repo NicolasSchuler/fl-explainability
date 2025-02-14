@@ -159,3 +159,10 @@ def module2traced(module: torch.nn.Module, inputs: torch.Tensor):
     [h.remove() for h in handles]
 
     return modules
+
+
+@staticmethod
+def ceil_and_floor(x, floor_limit, ceil_limit):
+    x[np.ceil(x) - x <= ceil_limit] = np.ceil(x[np.ceil(x) - x <= ceil_limit])
+    x[x - np.floor(x) <= floor_limit] = np.floor(x[x - np.floor(x) <= floor_limit])
+    return x

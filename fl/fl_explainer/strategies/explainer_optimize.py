@@ -1,7 +1,7 @@
 from logging import DEBUG, INFO
 from typing import Callable, Dict, List, Optional, Type, Union
 
-from fl_explainer.optimization.optimizer import MetricsOptimizer, VarOptimizer
+from fl_explainer.optimization.optimizer import MetricsOptimizer
 from fl_explainer.strategies.optimize import FedXAI
 import numpy as np
 import torch
@@ -37,7 +37,6 @@ from flwr.server.strategy.dp_fixed_clipping import DifferentialPrivacyServerSide
 
 from fl_explainer.common import ExplainerMethods, ExplainerMetrics
 from fl_explainer.constants import BASE_PATH
-from fl_explainer.metrics.metrics import Metric
 from fl_explainer.models import get_model
 from fl_explainer.settings import (
     device,
@@ -88,7 +87,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             set_weights(self.net, parameters_ndarrays)
             self.net.eval()
             # Don't evaluate first two rounds
-            if server_round > 0:
+            if server_round >= 2:
                 # Load model
                 num_clients = int(self.context.state.configs_records["config"]["num-clients"])  # pyright: ignore[reportArgumentType]
                 # Start evaluation on validation set
@@ -111,7 +110,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                     10,
                     self.device,
                 )
-                _ = opt.optimize(loader=valloader)
+                _ = opt.optimize(loader=valloader, server_round=server_round)
                 if self.store_model:
                     save_model(self.net, model_path)
                 # Make sure to delete objects

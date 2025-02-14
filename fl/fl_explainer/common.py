@@ -1,3 +1,4 @@
+from functools import partial
 import logging
 import os
 import random
@@ -35,6 +36,7 @@ from fl_explainer.xai.methods import (
     calc_pytorch_gradcam_x,
     calc_pytorch_hirescam,
     calc_shap_gradient_exaplainer,
+    custom_explainer,
 )
 
 if sys.version_info >= (3, 11):
@@ -71,6 +73,7 @@ class ExplainerMethods(StrEnum):
     PYTORCH_GRAD_CAM_SCORE = "explainer.pytorch.gradcam_score"
     PYTORCH_GRAD_CAM_X = "explainer.pytorch.gradcam_x"
     SHAP_GRADIENT_EXPLAINER = "explainer.shap.gradient_explainer"
+    CUSTOM_AGGREGATE = "explainer.custom.aggregate_explainer"
 
     # TODO: Unsupported for now -> Implement the following
     CAPTUM_FEATURE_ABLATION = "explainer.captum.feature_ablation"
@@ -104,7 +107,7 @@ class ExplainerMethods(StrEnum):
     PYTORCH_GRAD_CAM_DEEP_FEATURE = "explainer.pytorch.grad_cam_deep_feature"
     SHAP_DEEP_EXPLAINER = "explainer.shap.deep_explainer"  # https://github.com/shap/shap/issues/3466
 
-    def get_calculate_func(self):
+    def get_calculate_func(self, kwargs=None):
         match self:
             case ExplainerMethods.SHAP_DEEP_EXPLAINER:
                 # return calc_shap_deepexplainer
@@ -161,6 +164,8 @@ class ExplainerMethods(StrEnum):
                 return calc_shap_gradient_exaplainer
             case ExplainerMethods.PYTHON_LIME:
                 return calc_python_lime
+            case ExplainerMethods.CUSTOM_AGGREGATE:
+                return partial(custom_explainer, **kwargs)
             case _:
                 raise ExplainerNotImplemented
 

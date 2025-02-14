@@ -49,6 +49,9 @@ dependencies = [
   "cma>=4.0.0",
   "quantus",
   "adversarial-robustness-toolbox>=1.19.1",
+  "jmetalpy>=1.7.0",
+  "scikit-opt>=0.6.6",
+  "pymoo",
 ]
 keywords = [
   "Federated Learning",
@@ -76,6 +79,7 @@ grad-cam = { git = "https://github.com/jacobgil/pytorch-grad-cam.git" }
 lime = { git = "https://github.com/marcotcr/lime.git" }
 cvxpy = { git = "https://github.com/cvxpy/cvxpy.git" }
 quantus = { git = "https://github.com/NicolasSchuler/Quantus.git", branch = "metrics-optimization" }
+pymoo = { git = "https://github.com/anyoptimization/pymoo" }
 
 [build-system]
 requires = ["hatchling"]
@@ -101,7 +105,7 @@ num-server-rounds = 25
 fraction-fit = 1.0
 local-epochs = 1
 fraction-evaluate = 1.0
-min-available-clients = 2
+min-available-clients = 10
 batch-size = 256
 save-client-model = false
 save-global-model = false
@@ -145,7 +149,7 @@ default = "local-simulation"
 
 
 [tool.flwr.federations.local-simulation]
-options.num-supernodes = 2
+options.num-supernodes = 10
 options.backend.client-resources.num-cpus = 4
 options.backend.client-resources.num-gpus = 0.165
 

@@ -39,7 +39,10 @@ class Explainer(ABC):
             def __init__(self, method, kwargs):
                 self.__dict__.update(kwargs)
                 self.method = method
-                self._explain = method.get_calculate_func()
+                if self.method == ExplainerMethods.CUSTOM_AGGREGATE:
+                    self._explain = method.get_calculate_func(kwargs)
+                else:
+                    self._explain = method.get_calculate_func()
 
             def explain(
                 self, net, loader, device: torch.device, timeit: bool = False, x_batch=None, y_batch=None
@@ -84,5 +87,8 @@ class Explainer(ABC):
 
             def _get_explainer_method(self) -> ExplainerMethods:
                 return self.method
+
+            def __repr__(self) -> str:
+                return f"{self.method}"
 
         return ConcreteExplainer(method, method_kwargs)
