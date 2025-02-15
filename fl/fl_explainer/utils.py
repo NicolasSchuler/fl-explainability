@@ -166,3 +166,16 @@ def ceil_and_floor(x, floor_limit, ceil_limit):
     x[np.ceil(x) - x <= ceil_limit] = np.ceil(x[np.ceil(x) - x <= ceil_limit])
     x[x - np.floor(x) <= floor_limit] = np.floor(x[x - np.floor(x) <= floor_limit])
     return x
+
+
+@staticmethod
+def normalize(x, method="min-max"):
+    match method:
+        case "min-max":
+            return (x - np.min(x)) / (np.max(x) - np.min(x))
+        case "std":
+            return (x - np.mean(x)) / np.std(x)
+        case "none":
+            return x
+        case _:
+            raise ValueError("Not implemented normalize method")

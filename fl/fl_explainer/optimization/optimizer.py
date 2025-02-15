@@ -8,7 +8,7 @@ from fl_explainer.metrics.irof.scoring_metric import Measures
 from fl_explainer.metrics.metrics import Metric
 from fl_explainer.utils import ceil_and_floor, cleanup, perturb_fn_random_noise
 from fl_explainer.xai.explainer import Explainer
-from fl_explainer.xai.explanation import AttributionExplanation, Explanation
+from fl_explainer.xai.explanation import Explanation
 import quantus
 from skimage.color import rgb2gray
 import torch
@@ -16,7 +16,7 @@ import numpy as np
 import cvxpy as cp
 import torchvision
 from fl_explainer.common import ExplainerMethods, ExplainerMetrics
-from fl_explainer.utils import _perturb_fn_squares
+from fl_explainer.utils import _perturb_fn_squares, normalize
 from art.estimators.classification import PyTorchClassifier
 from art.attacks.evasion import (
     AutoAttack,
@@ -78,7 +78,7 @@ class MetricsOptimizer(OptimizerStrategy):
         self.device = device
         self.history = MetricsOptimizerHistory(self.num_classes, {})
         self.epsilon = epsilon
-        self.num_samples = 250
+        self.num_samples = 100
         self.perturb_radius = 0.1
         self.floor_limit = floor_limit
         self.ceil_limit = ceil_limit
@@ -102,7 +102,11 @@ class MetricsOptimizer(OptimizerStrategy):
             # Norm attribution
             # x = explanation.attribution
             # explanation.attribution = (x - x.mean(axis=(0, 1, 2), keepdims=True)) / x.std(axis=(0, 1, 2), keepdims=True)
-            explanation.attribution = (explanation.attribution - 0.5) / 0.5
+            # explanation.attribution = (explanation.attribution - 0.5) / 0.5
+            # explanation.attribution = torchvision.transforms.Normalize(mean=0.5, std=0.5)(
+            #     torch.from_numpy(explanation.attribution)
+            # ).numpy()
+            explanation.attribution = normalize(explanation.attribution)
             test_images.append(explanation.test_images)
             test_labels.append(explanation.test_labels)
             explanations.append(explanation.attribution)  # type: ignore
@@ -157,7 +161,7 @@ class MetricsOptimizer(OptimizerStrategy):
         # Sum of preferences must equal 1
         assert sum(method_preferences.values()) == 1
 
-        result_weights = self.calc_aggregate_weights("avg", method_preferences, method_costs, weights, class_attr)
+        result_weights = self.calc_aggregate_weights("pymoo", method_preferences, method_costs, weights, class_attr)
         self.test_improvement(result_weights, loader, server_round)
 
     def calc_aggregate_weights(self, method, method_preferences, method_costs, weights, class_attr):
@@ -184,6 +188,7 @@ class MetricsOptimizer(OptimizerStrategy):
                     method_costs,
                     weights,
                     class_attr,
+                    use_logsum=True,
                 )
             case "pymoo":
                 return _pymoo_aggregate_weights(
@@ -195,6 +200,7 @@ class MetricsOptimizer(OptimizerStrategy):
                     weights,
                     class_attr,
                     "pseudo",
+                    use_logsum=True,
                 )
             case "avg":
                 return {i: np.array([1 / len(self.explainers)] * len(self.explainers)) for i in class_attr.keys()}
@@ -215,9 +221,13 @@ class MetricsOptimizer(OptimizerStrategy):
             explanation.test_images = (np.swapaxes(np.swapaxes(explanation.test_images, 2, 1), -1, 1) - 0.5) * 2
             explanation.attribution = np.swapaxes(np.swapaxes(explanation.attribution, 2, 1), -1, 1)
             # Norm attribution
-            # x = explanation.attribution
             # explanation.attribution = (x - x.mean(axis=(0, 1, 2), keepdims=True)) / x.std(axis=(0, 1, 2), keepdims=True)
-            explanation.attribution = explanation.attribution - 0.5 / 0.5
+            # explanation.attribution = explanation.attribution - 0.5 / 0.5
+            # explanation.attribution = torchvision.transforms.Normalize(mean=0.5, std=0.5)(
+            # torch.from_numpy(explanation.attribution)
+            # ).numpy()
+            explanation.attribution = normalize(explanation.attribution)
+
             test_images.append(explanation.test_images)
             test_labels.append(explanation.test_labels)
             explanations.append(explanation.attribution)  # type: ignore
@@ -528,7 +538,7 @@ class MetricsOptimizer(OptimizerStrategy):
                             # Undo post-processing
                             explanation.attribution = np.swapaxes(np.swapaxes(explanation.attribution, 2, 1), -1, 1)
                             # Optional: Norm attribution
-                            # x = explanation.attribution  # type: ignore
+                            explanation.attribution = normalize(explanation.attribution, "none")
                             exs.append(explanation.attribution)  # type: ignore
 
                         gamma_preds = np.transpose(np.stack(exs), axes=[1, 2, 3, 4, 0]).reshape((
@@ -592,7 +602,7 @@ class MetricsOptimizer(OptimizerStrategy):
                             # Undo post-processing
                             explanation.attribution = np.swapaxes(np.swapaxes(explanation.attribution, 2, 1), -1, 1)
                             # Optional: Norm attribution
-                            # x = explanation.attribution  # type: ignore
+                            explanation.attribution = normalize(explanation.attribution, "none")
                             exs.append(explanation.attribution)  # type: ignore
 
                         gamma_preds = np.transpose(np.stack(exs), axes=[1, 2, 3, 4, 0]).reshape((
@@ -814,7 +824,6 @@ class MetricsOptimizer(OptimizerStrategy):
 
                             scores.append(score)
                         gamma_preds = np.stack(scores).squeeze(1)
-                        # gamma_perts = np.stack(perts)
                         # just choose the best -> higher is better
                         w = gamma_preds
                         assert w.shape == (len(explainers),)
@@ -993,7 +1002,7 @@ class MetricsOptimizer(OptimizerStrategy):
                             axes=[0, 2, 1],
                         )
                         try:
-                            self._csolve_avg_max_sensitivity(phi, gamma_preds, mode=mode)
+                            weights[metric][c] = self._csolve_avg_max_sensitivity(phi, gamma_preds, mode=mode)
                         except cp.error.SolverError:
                             # just choose the best -> lower is better
                             gamma_preds = gamma_preds - phi
@@ -1088,13 +1097,24 @@ class MetricsOptimizer(OptimizerStrategy):
 
 @staticmethod
 def _cvxpy_aggregate_weights(
-    explainers, metrics, lambda_pref, lambda_cost, pref, costs, weights, class_attr, floor_limit, ceil_limit
+    explainers,
+    metrics,
+    lambda_pref,
+    lambda_cost,
+    pref,
+    costs,
+    weights,
+    class_attr,
+    floor_limit,
+    ceil_limit,
+    use_logsum=True,
 ):
     lambda_pref = cp.Parameter(value=lambda_pref)
     lambda_cost = cp.Parameter(value=lambda_cost)
     p = np.array([pref[m] for m in metrics])
     # TODO: Use cost
     c = np.array([costs[e.method] for e in explainers])
+    reduce_func = cp.log_sum_exp if use_logsum else cp.sum
 
     result_weights = {}
     for cl in class_attr.keys():
@@ -1111,7 +1131,7 @@ def _cvxpy_aggregate_weights(
             cp.sum(w) == 1,
         ]
         # obj = cp.Minimize(cp.sum(-A))
-        obj = cp.Minimize(cp.log_sum_exp(-A))
+        obj = cp.Minimize(reduce_func(-A))
         prob = cp.Problem(obj, constraints)
         prob.solve()
         w_ = ceil_and_floor(w.value, floor_limit, ceil_limit)
@@ -1122,7 +1142,7 @@ def _cvxpy_aggregate_weights(
 
 @staticmethod
 def _skopt_aggregate_weights(
-    alg, explainers, metrics, pref, costs, weights, class_attr, floor_limit=None, ceil_limit=None
+    alg, explainers, metrics, pref, costs, weights, class_attr, floor_limit=None, ceil_limit=None, use_logsum=False
 ):
     from sko.DE import DE
     from sko.GA import GA
@@ -1135,6 +1155,7 @@ def _skopt_aggregate_weights(
             alg = GA
         case _:
             raise ValueError("Algorithm not known")
+    reduce_func = logsumexp if use_logsum else np.sum
     p = np.array([pref[m] for m in metrics]).flatten()
     c = np.array([costs[e.method] for e in explainers]).flatten()
     for cl in class_attr.keys():
@@ -1147,7 +1168,9 @@ def _skopt_aggregate_weights(
         idx_p = len(explainers) + 1
 
         def obj_func(w):
-            return np.sum(w[idx_c] * ((X.T @ np.diag(c)) @ w[:idx_c]) - w[idx_p] * ((X @ np.diag(p)).T @ w[:idx_c]))
+            return reduce_func(
+                w[idx_c] * ((X.T @ np.diag(c)) @ w[:idx_c]) - w[idx_p] * ((X @ np.diag(p)).T @ w[:idx_c])
+            )
 
         constraint_eq = [lambda x: 1 - np.sum(x[:idx_c]), lambda x: 1 - np.sum(x[idx_c:])]
 
@@ -1189,6 +1212,7 @@ def _pymoo_aggregate_weights(
     constrain_as_obj=False,
     floor_limit=None,
     ceil_limit=None,
+    use_logsum=False,
 ):
     from pymoo.core.problem import ElementwiseProblem
     from pymoo.algorithms.moo.nsga2 import NSGA2
@@ -1227,6 +1251,7 @@ def _pymoo_aggregate_weights(
             tradeoff_factors = np.array([1 / 3] * 3)
         else:
             tradeoff_factors = np.array([0.5, 0.5])
+    reduce_func = logsumexp if use_logsum else np.sum
 
     p = np.array([pref[m] for m in metrics]).flatten()
     c = np.array([costs[e.method] for e in explainers]).flatten()
@@ -1251,8 +1276,8 @@ def _pymoo_aggregate_weights(
                 )
 
             def _evaluate(self, x, out, *args, **kwargs):
-                f1 = np.sum((A.T @ np.diag(c)) @ x)
-                f2 = np.sum(-(A @ np.diag(p)).T @ x)
+                f1 = reduce_func((A.T @ np.diag(c)) @ x)
+                f2 = reduce_func(-(A @ np.diag(p)).T @ x)
 
                 constr = []
                 # sum(x) <= 1.1

@@ -36,7 +36,7 @@ from pytorch_grad_cam.utils.model_targets import ClassifierOutputTarget
 
 from fl_explainer.constants import BACKGROUND_SIZE, LIME_NUM_SAMPLES
 from fl_explainer.task import cifar10_classes, pytorch_transforms, zero_grad
-from fl_explainer.utils import timeit
+from fl_explainer.utils import timeit, normalize
 from fl_explainer.xai.explanation import AttributionExplanation
 
 INTERNAL_BATCH_SIZE = 10
@@ -731,6 +731,9 @@ def calc_pytorch_gradcam_full(
         return test_images, attribution, test_labels
     preds = np.concatenate(preds)
     imgs = np.concatenate(img_formatted)
+    if return_rgb:
+        attribution = np.repeat(np.expand_dims(attribution, axis=1), 3, 1)
+        attribution = np.swapaxes(np.swapaxes(attribution, 1, -1), 1, 2)
 
     assert not np.isnan(attribution).any()
     return AttributionExplanation(
@@ -928,7 +931,12 @@ def custom_explainer(
         explanation.test_images = (np.swapaxes(np.swapaxes(explanation.test_images, 2, 1), -1, 1) - 0.5) * 2
         explanation.attribution = np.swapaxes(np.swapaxes(explanation.attribution, 2, 1), -1, 1)
         # Norm attribution
-        explanation.attribution = explanation.attribution - 0.5 / 0.5
+        # explanation.attribution = explanation.attribution - 0.5 / 0.5
+        # explanation.attribution = torchvision.transforms.Normalize(mean=0.5, std=0.5)(
+        # torch.from_numpy(explanation.attribution)
+        # ).numpy()
+        #
+        explanation.attribution = normalize(explanation.attribution)
         for idx_l, i in enumerate(explanation.test_labels):
             explanation.attribution[idx_l] = weights[i][idx] * explanation.attribution[idx_l]
         test_images.append(explanation.test_images)

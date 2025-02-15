@@ -1,4 +1,4 @@
-from logging import DEBUG, INFO
+from logging import INFO
 from typing import Callable, Dict, List, Optional, Type, Union
 
 from fl_explainer.optimization.optimizer import MetricsOptimizer
