@@ -36,6 +36,7 @@ from fl_explainer.xai.methods import (
     calc_pytorch_gradcam_x,
     calc_pytorch_hirescam,
     calc_shap_gradient_exaplainer,
+    calc_pytorch_shapleycam,
     custom_explainer,
 )
 
@@ -72,6 +73,7 @@ class ExplainerMethods(StrEnum):
     PYTORCH_GRAD_CAM_PLUS_PLUS = "explainer.pytorch.gradcam_plus_plus"
     PYTORCH_GRAD_CAM_SCORE = "explainer.pytorch.gradcam_score"
     PYTORCH_GRAD_CAM_X = "explainer.pytorch.gradcam_x"
+    PYTORCH_SHAPLEY_CAM = "explainer.pytorch.shapley_cam"
     SHAP_GRADIENT_EXPLAINER = "explainer.shap.gradient_explainer"
     CUSTOM_AGGREGATE = "explainer.custom.aggregate_explainer"
 
@@ -160,6 +162,8 @@ class ExplainerMethods(StrEnum):
                 raise ExplainerUnsupported
             case ExplainerMethods.PYTORCH_GRAD_CAM_KPCA:
                 return calc_pytorch_gradcam_kpca
+            case ExplainerMethods.PYTORCH_SHAPLEY_CAM:
+                return calc_pytorch_shapleycam
             case ExplainerMethods.SHAP_GRADIENT_EXPLAINER:
                 return calc_shap_gradient_exaplainer
             case ExplainerMethods.PYTHON_LIME:

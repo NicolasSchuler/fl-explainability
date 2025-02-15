@@ -192,6 +192,7 @@ def explainer_server_fn(context: Context, fds=None, algorithm: str = "FedAvg", d
         ExplainerMethods.PYTORCH_GRAD_CAM_ABLATION: {"return_rgb": True},
         ExplainerMethods.PYTORCH_GRAD_CAM_HIRES: {"return_rgb": True},
         ExplainerMethods.PYTORCH_GRAD_CAM_SCORE: {"return_rgb": True},
+        ExplainerMethods.PYTORCH_SHAPLEY_CAM: {"return_rgb": True},
     }
     config = {}
     base_strategy = None

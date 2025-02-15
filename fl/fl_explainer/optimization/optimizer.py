@@ -1,4 +1,4 @@
-from abc import ABC, abstractmethod
+# from abc import ABC, abstractmethod
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Optional, Sequence
@@ -78,7 +78,7 @@ class MetricsOptimizer(OptimizerStrategy):
         self.device = device
         self.history = MetricsOptimizerHistory(self.num_classes, {})
         self.epsilon = epsilon
-        self.num_samples = 100
+        self.num_samples = 250
         self.perturb_radius = 0.1
         self.floor_limit = floor_limit
         self.ceil_limit = ceil_limit
@@ -99,19 +99,13 @@ class MetricsOptimizer(OptimizerStrategy):
             # Undo post-processing
             explanation.test_images = (np.swapaxes(np.swapaxes(explanation.test_images, 2, 1), -1, 1) - 0.5) * 2
             explanation.attribution = np.swapaxes(np.swapaxes(explanation.attribution, 2, 1), -1, 1)
-            # Norm attribution
-            # x = explanation.attribution
-            # explanation.attribution = (x - x.mean(axis=(0, 1, 2), keepdims=True)) / x.std(axis=(0, 1, 2), keepdims=True)
-            # explanation.attribution = (explanation.attribution - 0.5) / 0.5
-            # explanation.attribution = torchvision.transforms.Normalize(mean=0.5, std=0.5)(
-            #     torch.from_numpy(explanation.attribution)
-            # ).numpy()
-            explanation.attribution = normalize(explanation.attribution)
             test_images.append(explanation.test_images)
             test_labels.append(explanation.test_labels)
             explanations.append(explanation.attribution)  # type: ignore
 
         nd_attr = np.array(explanations)
+        # normalize attribution
+        nd_attr = normalize(nd_attr)
         assert all(np.array_equal(test_images[0], t) for t in test_images)
         assert all(np.array_equal(test_labels[0], t) for t in test_labels)
         test_images = test_images[0]
@@ -147,6 +141,7 @@ class MetricsOptimizer(OptimizerStrategy):
             (ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS, 1.2991),
             (ExplainerMethods.PYTORCH_GRAD_CAM_SCORE, 1.4890),
             (ExplainerMethods.PYTORCH_GRAD_CAM_HIRES, 1.3572),
+            (ExplainerMethods.PYTORCH_SHAPLEY_CAM, 1.4),
         ])
         # normalize costs
         m = np.linalg.norm(np.array(np.array(list(method_costs.values()))))
@@ -220,19 +215,12 @@ class MetricsOptimizer(OptimizerStrategy):
             # Undo post-processing
             explanation.test_images = (np.swapaxes(np.swapaxes(explanation.test_images, 2, 1), -1, 1) - 0.5) * 2
             explanation.attribution = np.swapaxes(np.swapaxes(explanation.attribution, 2, 1), -1, 1)
-            # Norm attribution
-            # explanation.attribution = (x - x.mean(axis=(0, 1, 2), keepdims=True)) / x.std(axis=(0, 1, 2), keepdims=True)
-            # explanation.attribution = explanation.attribution - 0.5 / 0.5
-            # explanation.attribution = torchvision.transforms.Normalize(mean=0.5, std=0.5)(
-            # torch.from_numpy(explanation.attribution)
-            # ).numpy()
-            explanation.attribution = normalize(explanation.attribution)
-
             test_images.append(explanation.test_images)
             test_labels.append(explanation.test_labels)
             explanations.append(explanation.attribution)  # type: ignore
 
         nd_attr = np.array(explanations)
+        nd_attr = normalize(nd_attr)
         assert all(np.array_equal(test_images[0], t) for t in test_images)
         assert all(np.array_equal(test_labels[0], t) for t in test_labels)
         test_images = test_images[0]
@@ -537,15 +525,15 @@ class MetricsOptimizer(OptimizerStrategy):
                             )
                             # Undo post-processing
                             explanation.attribution = np.swapaxes(np.swapaxes(explanation.attribution, 2, 1), -1, 1)
-                            # Optional: Norm attribution
-                            explanation.attribution = normalize(explanation.attribution, "none")
                             exs.append(explanation.attribution)  # type: ignore
 
-                        gamma_preds = np.transpose(np.stack(exs), axes=[1, 2, 3, 4, 0]).reshape((
-                            len(attacks),
-                            3 * 32 * 32,
-                            len(explainers),
-                        ))
+                        gamma_preds = normalize(
+                            np.transpose(np.stack(exs), axes=[1, 2, 3, 4, 0]).reshape((
+                                len(attacks),
+                                3 * 32 * 32,
+                                len(explainers),
+                            ))
+                        )
                         phi = np.transpose(phi, axes=[1, 2, 3, 4, 0]).reshape(1 * 3 * 32 * 32, len(explainers))
                         try:
                             weights[ExplainerMetrics.CAPTUM_ATTACK_COMPARATOR][c] = (
@@ -601,15 +589,15 @@ class MetricsOptimizer(OptimizerStrategy):
                             )
                             # Undo post-processing
                             explanation.attribution = np.swapaxes(np.swapaxes(explanation.attribution, 2, 1), -1, 1)
-                            # Optional: Norm attribution
-                            explanation.attribution = normalize(explanation.attribution, "none")
                             exs.append(explanation.attribution)  # type: ignore
 
-                        gamma_preds = np.transpose(np.stack(exs), axes=[1, 2, 3, 4, 0]).reshape((
-                            self.num_samples,
-                            3 * 32 * 32,
-                            len(explainers),
-                        ))
+                        gamma_preds = normalize(
+                            np.transpose(np.stack(exs), axes=[1, 2, 3, 4, 0]).reshape((
+                                self.num_samples,
+                                3 * 32 * 32,
+                                len(explainers),
+                            ))
+                        )
                         phi = np.transpose(phi, axes=[1, 2, 3, 4, 0]).reshape(1 * 3 * 32 * 32, len(explainers))
                         scores = np.mean(np.mean(gamma_preds - phi, axis=0), axis=0)
                         for idx, ex in enumerate(explainers):

@@ -30,6 +30,7 @@ from pytorch_grad_cam import (
     HiResCAM,
     LayerCAM,
     ScoreCAM,
+    ShapleyCAM,
     XGradCAM,
 )
 from pytorch_grad_cam.utils.model_targets import ClassifierOutputTarget
@@ -508,6 +509,23 @@ def calc_pytorch_gradcam(
 ) -> AttributionExplanation:
     return _calc_pytorch_gradcam(
         net, loader, device, GradCAM, x_batch, y_batch, background_images, background_labels, return_raw, return_rgb
+    )
+
+
+@timeit
+def calc_pytorch_shapleycam(
+    net,
+    loader,
+    device,
+    x_batch=None,
+    y_batch=None,
+    background_images=None,
+    background_labels=None,
+    return_raw=False,
+    return_rgb=False,
+) -> AttributionExplanation:
+    return _calc_pytorch_gradcam(
+        net, loader, device, ShapleyCAM, x_batch, y_batch, background_images, background_labels, return_raw, return_rgb
     )
 
 
