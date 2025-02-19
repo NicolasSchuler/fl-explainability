@@ -1,4 +1,5 @@
 # from abc import ABC, abstractmethod
+from abc import ABC, abstractmethod
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Optional, Sequence
@@ -84,6 +85,7 @@ class MetricsOptimizer(OptimizerStrategy):
         self.ceil_limit = ceil_limit
         self.lambda_cost = lambda_cost
         self.lambda_pref = lambda_pref
+        self.stored_weights = None
 
     def optimize(
         self, input: Optional[torch.Tensor] = None, target: Optional[torch.Tensor] = None, **kwargs: dict[str, Any]
@@ -118,7 +120,14 @@ class MetricsOptimizer(OptimizerStrategy):
             fieldnames = ["method", "metric", "class", "result"]
             writer = csv.DictWriter(csv_file, fieldnames=fieldnames)
             writer.writeheader()
-            weights = self._calc_individual_weights(class_attr, test_images, loader, self.explainers, writer)
+            if self.stored_weights is None:
+                weights = self._calc_individual_weights(class_attr, test_images, loader, self.explainers, writer)
+                self.stored_weights = weights
+            else:
+                # need to do in order to compare against
+                self._calc_individual_weights(class_attr, test_images, loader, self.explainers, writer)
+                # set to old weights
+                weights = self.stored_weights
 
         # Ceil and Floor
         # for k in weights.keys():
@@ -156,10 +165,12 @@ class MetricsOptimizer(OptimizerStrategy):
         # Sum of preferences must equal 1
         assert sum(method_preferences.values()) == 1
 
-        result_weights = self.calc_aggregate_weights("pymoo", method_preferences, method_costs, weights, class_attr)
+        result_weights = self.calc_aggregate_weights(
+            "pymoo", method_preferences, method_costs, weights, class_attr, server_round
+        )
         self.test_improvement(result_weights, loader, server_round)
 
-    def calc_aggregate_weights(self, method, method_preferences, method_costs, weights, class_attr):
+    def calc_aggregate_weights(self, method, method_preferences, method_costs, weights, class_attr, server_round):
         match method:
             case "cvxpy":
                 return _cvxpy_aggregate_weights(
@@ -173,6 +184,7 @@ class MetricsOptimizer(OptimizerStrategy):
                     class_attr,
                     self.floor_limit,
                     self.ceil_limit,
+                    server_round=server_round,
                 )
             case "de" | "ga":
                 return _skopt_aggregate_weights(
@@ -196,6 +208,7 @@ class MetricsOptimizer(OptimizerStrategy):
                     class_attr,
                     "pseudo",
                     use_logsum=True,
+                    server_round=server_round,
                 )
             case "avg":
                 return {i: np.array([1 / len(self.explainers)] * len(self.explainers)) for i in class_attr.keys()}
@@ -416,6 +429,7 @@ class MetricsOptimizer(OptimizerStrategy):
                             auto_conj_grad_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
                         ).squeeze(0)
 
+                        cleanup()
                         # Auto-Projected-Gradient-Descent
                         auto_proj_grad_attack = AutoProjectedGradientDescent(estimator=classifier)
                         pert_auto_proj_grad_attack = torch.from_numpy(
@@ -427,6 +441,7 @@ class MetricsOptimizer(OptimizerStrategy):
                             carlini_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
                         ).squeeze(0)
 
+                        cleanup()
                         deepfool_attack = DeepFool(classifier=classifier)
                         pert_deepfool_attack = torch.from_numpy(
                             deepfool_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
@@ -437,6 +452,7 @@ class MetricsOptimizer(OptimizerStrategy):
                             fastgradient_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
                         ).squeeze(0)
 
+                        cleanup()
                         iterative_method_attack = BasicIterativeMethod(estimator=classifier)
                         pert_iterative_method_attack = torch.from_numpy(
                             iterative_method_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
@@ -447,6 +463,7 @@ class MetricsOptimizer(OptimizerStrategy):
                             momentum_fgsm.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
                         ).squeeze(0)
 
+                        cleanup()
                         newtonfool = NewtonFool(classifier=classifier)
                         pert_newtonfool = torch.from_numpy(
                             newtonfool.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
@@ -457,6 +474,7 @@ class MetricsOptimizer(OptimizerStrategy):
                             rescale_agg_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
                         ).squeeze(0)
 
+                        cleanup()
                         saliency_map_attack = SaliencyMapMethod(classifier=classifier)
                         pert_saliency_map_attack = torch.from_numpy(
                             saliency_map_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
@@ -467,6 +485,7 @@ class MetricsOptimizer(OptimizerStrategy):
                             shadow_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
                         ).squeeze(0)
 
+                        cleanup()
                         spatial_transformation_attack = SpatialTransformation(classifier=classifier)
                         pert_spatial_transformation_attack = torch.from_numpy(
                             spatial_transformation_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
@@ -477,6 +496,7 @@ class MetricsOptimizer(OptimizerStrategy):
                             square_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
                         ).squeeze(0)
 
+                        cleanup()
                         zoo_attack = ZooAttack(classifier=classifier)
                         pert_zoo_attack = torch.from_numpy(
                             zoo_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
@@ -526,6 +546,7 @@ class MetricsOptimizer(OptimizerStrategy):
                             # Undo post-processing
                             explanation.attribution = np.swapaxes(np.swapaxes(explanation.attribution, 2, 1), -1, 1)
                             exs.append(explanation.attribution)  # type: ignore
+                            cleanup()
 
                         gamma_preds = normalize(
                             np.transpose(np.stack(exs), axes=[1, 2, 3, 4, 0]).reshape((
@@ -937,6 +958,7 @@ class MetricsOptimizer(OptimizerStrategy):
                             })
 
                         res.append(metric_result)
+                        cleanup()
                     r = np.array(res)
                     w = np.zeros_like(r)
                     # Just choose best -> minimum
@@ -949,6 +971,7 @@ class MetricsOptimizer(OptimizerStrategy):
                     ExplainerMetrics.QUANTUS_ROBUSTNESS_AVG_SENSITIVITY
                     | ExplainerMetrics.QUANTUS_ROBUSTNESS_MAX_SENSITIVITY
                 ):
+                    # FIX: isnan attribution somewhere here!
                     weights[metric] = {}
                     mode = "avg" if metric == ExplainerMetrics.QUANTUS_ROBUSTNESS_AVG_SENSITIVITY else "max"
                     for c in class_attr.keys():
@@ -962,6 +985,8 @@ class MetricsOptimizer(OptimizerStrategy):
                         exs_perturbed = []
                         for step_id in range(kw["nr_samples"]):
                             # Perturb input.
+
+                            print(x_batch.reshape(batch_size, -1).shape)
                             x_perturbed = kw["perturb_func"](
                                 arr=x_batch.reshape(batch_size, -1),
                                 indices=np.tile(np.arange(0, x_batch[0].size), (batch_size, 1)),
@@ -1096,6 +1121,7 @@ def _cvxpy_aggregate_weights(
     floor_limit,
     ceil_limit,
     use_logsum=True,
+    server_round=None,
 ):
     lambda_pref = cp.Parameter(value=lambda_pref)
     lambda_cost = cp.Parameter(value=lambda_cost)
@@ -1201,6 +1227,9 @@ def _pymoo_aggregate_weights(
     floor_limit=None,
     ceil_limit=None,
     use_logsum=False,
+    over_all_classes=False,
+    server_round=None,
+    use_ceiled_costs=False,
 ):
     from pymoo.core.problem import ElementwiseProblem
     from pymoo.algorithms.moo.nsga2 import NSGA2
@@ -1219,6 +1248,8 @@ def _pymoo_aggregate_weights(
     from pymoo.decomposition.tchebicheff import Tchebicheff
     from pymoo.decomposition.weighted_sum import WeightedSum
 
+    # TODO: Test over all classes
+    # TODO: Add more objectives e.g., minimize sparseness, optimize for all metrics e.g., metric preference as added variable or cost as added variable
     match alg:
         case "nsga2":
             alg = NSGA2(
@@ -1243,15 +1274,29 @@ def _pymoo_aggregate_weights(
 
     p = np.array([pref[m] for m in metrics]).flatten()
     c = np.array([costs[e.method] for e in explainers]).flatten()
+    a_s = []
+    xn_s = []
+    fn_s = []
+    nf_s = []
     assert p.ndim == 1
     assert c.ndim == 1
     termination = get_termination("n_gen", 1000)
     result_weights = {}
     for cl in class_attr.keys():
-        A = np.zeros((len(explainers), len(metrics)))
-        for e_idx, _ in enumerate(explainers):
-            for m_idx, metric in enumerate(metrics):
-                A[e_idx][m_idx] = weights[metric][cl][e_idx]
+        if over_all_classes:
+            # Class x Explainer x Metrics
+            A = np.zeros((len(class_attr.keys()), len(explainers), len(metrics)))
+            for n in class_attr.keys():
+                for i, _ in enumerate(explainers):
+                    for j, metric in enumerate(metrics):
+                        A[n][i][j] = weights[metric][n][i]
+        else:
+            # Explainers x Metrics
+            A = np.zeros((len(explainers), len(metrics)))
+            for e_idx, _ in enumerate(explainers):
+                for m_idx, metric in enumerate(metrics):
+                    A[e_idx][m_idx] = weights[metric][cl][e_idx]
+        a_s.append(A)
 
         class WeightAggregationProblem(ElementwiseProblem):
             def __init__(self):
@@ -1264,8 +1309,14 @@ def _pymoo_aggregate_weights(
                 )
 
             def _evaluate(self, x, out, *args, **kwargs):
-                f1 = reduce_func((A.T @ np.diag(c)) @ x)
-                f2 = reduce_func(-(A @ np.diag(p)).T @ x)
+                if use_ceiled_costs:
+                    x = np.ceil(x)
+                if over_all_classes:
+                    f1 = reduce_func((np.transpose(A, axes=[0, 2, 1]) @ np.diag(c)) @ x)
+                    f2 = reduce_func(-np.transpose((A @ np.diag(p)), axes=[0, 2, 1]) @ x)
+                else:
+                    f1 = reduce_func((A.T @ np.diag(c)) @ x)
+                    f2 = reduce_func(-(A @ np.diag(p)).T @ x)
 
                 constr = []
                 # sum(x) <= 1.1
@@ -1303,6 +1354,10 @@ def _pymoo_aggregate_weights(
         approx_nadir = FN.max(axis=0)
         nF = (FN - approx_ideal) / (approx_nadir - approx_ideal)
 
+        xn_s.append(XN)
+        fn_s.append(FN)
+        nf_s.append(nF)
+
         match decomposition:
             case "pseudo":
                 index_w = PseudoWeights(tradeoff_factors).do(nF)
@@ -1328,4 +1383,23 @@ def _pymoo_aggregate_weights(
         else:
             result_weights[cl] = XN[index_w]
         print(f"AGGREGATE WEIGHTS (Class {cl}): {result_weights[cl]}")
+        if over_all_classes:
+            for n in class_attr.keys():
+                result_weights[n] = result_weights[cl]
+            break
+
+    rw = np.zeros((len(class_attr.keys()), len(explainers)))
+    for n in class_attr.keys():
+        rw[n] = result_weights[n]
+
+    np.savez(
+        f"/mnt/lexar/fl/fl/matrices_{server_round}.npz",
+        p=p,
+        c=c,
+        a_s=np.array(a_s),
+        w=rw,
+        xn_s=np.array(xn_s),
+        fn_s=np.array(fn_s),
+        nf_s=np.array(nf_s),
+    )
     return result_weights

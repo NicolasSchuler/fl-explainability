@@ -86,7 +86,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             set_weights(self.net, parameters_ndarrays)
             self.net.eval()
             # Don't evaluate first two rounds
-            if server_round >= 2:
+            if server_round >= 24:
                 # Load model
                 num_clients = int(self.context.state.configs_records["config"]["num-clients"])  # pyright: ignore[reportArgumentType]
                 # Start evaluation on validation set

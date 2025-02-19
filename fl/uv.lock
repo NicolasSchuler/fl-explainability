@@ -3309,7 +3309,7 @@ wheels = [
 [[package]]
 name = "quantus"
 version = "0.5.3"
-source = { git = "https://github.com/NicolasSchuler/Quantus.git?branch=metrics-optimization#b56e58d614b33768ad6ac97003e48dd45fc396ff" }
+source = { git = "https://github.com/NicolasSchuler/Quantus.git?branch=metrics-optimization#24e12a654b9f4d12b78eea74c29edac0c7f9b546" }
 dependencies = [
     { name = "cachetools" },
     { name = "matplotlib" },
