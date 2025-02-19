@@ -209,6 +209,7 @@ class MetricsOptimizer(OptimizerStrategy):
                     "pseudo",
                     use_logsum=True,
                     server_round=server_round,
+                    # use_ceiled_costs=True,  # TODO: remove
                 )
             case "avg":
                 return {i: np.array([1 / len(self.explainers)] * len(self.explainers)) for i in class_attr.keys()}
@@ -1310,12 +1311,15 @@ def _pymoo_aggregate_weights(
 
             def _evaluate(self, x, out, *args, **kwargs):
                 if use_ceiled_costs:
-                    x = np.ceil(x)
+                    x_ = np.ceil(x)
+                else:
+                    x_ = x
+
                 if over_all_classes:
-                    f1 = reduce_func((np.transpose(A, axes=[0, 2, 1]) @ np.diag(c)) @ x)
+                    f1 = reduce_func((np.transpose(A, axes=[0, 2, 1]) @ np.diag(c)) @ x_)
                     f2 = reduce_func(-np.transpose((A @ np.diag(p)), axes=[0, 2, 1]) @ x)
                 else:
-                    f1 = reduce_func((A.T @ np.diag(c)) @ x)
+                    f1 = reduce_func((A.T @ np.diag(c)) @ x_)
                     f2 = reduce_func(-(A @ np.diag(p)).T @ x)
 
                 constr = []
