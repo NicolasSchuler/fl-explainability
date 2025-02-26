@@ -948,12 +948,6 @@ def custom_explainer(
         # Undo post-processing
         explanation.test_images = (np.swapaxes(np.swapaxes(explanation.test_images, 2, 1), -1, 1) - 0.5) * 2
         explanation.attribution = np.swapaxes(np.swapaxes(explanation.attribution, 2, 1), -1, 1)
-        # Norm attribution
-        # explanation.attribution = explanation.attribution - 0.5 / 0.5
-        # explanation.attribution = torchvision.transforms.Normalize(mean=0.5, std=0.5)(
-        # torch.from_numpy(explanation.attribution)
-        # ).numpy()
-        #
         explanation.attribution = normalize(explanation.attribution)
         for idx_l, i in enumerate(explanation.test_labels):
             explanation.attribution[idx_l] = weights[i][idx] * explanation.attribution[idx_l]

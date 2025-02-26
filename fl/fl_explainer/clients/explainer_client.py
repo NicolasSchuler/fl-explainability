@@ -172,26 +172,28 @@ class FlowerClient(Client):
 
     @gpu_stats(device=device)
     def evaluate(self, ins: EvaluateIns) -> EvaluateRes:
-        log(INFO, f"[Client {self.partition_id}] evaluate, config: {ins.config}")
-        # Deserialize parameters to NumPy ndarray's
-        params = self._get_params(ins)
+        # log(INFO, f"[Client {self.partition_id}] evaluate, config: {ins.config}")
+        # # Deserialize parameters to NumPy ndarray's
+        # params = self._get_params(ins)
 
-        set_weights(self.net, params)
-        loss, accuracy = test(self.net, self.valloader, self.device)
-        log(
-            INFO,
-            f"[Client {self.partition_id}] evaluation loss: {loss:.6f}; accuracy: {accuracy:.6f}",
-        )
+        # set_weights(self.net, params)
+        # loss, accuracy = test(self.net, self.valloader, self.device)
+        # log(
+        #     INFO,
+        #     f"[Client {self.partition_id}] evaluation loss: {loss:.6f}; accuracy: {accuracy:.6f}",
+        # )
 
-        # Build and return response
-        status = Status(code=Code.OK, message="Success")
-        log(INFO, f"[Client {self.partition_id}] accuracy: {accuracy}")
-        return EvaluateRes(
-            status=status,
-            loss=loss,
-            num_examples=len(self.valloader),
-            metrics={"accuracy": accuracy},
-        )
+        # # Build and return response
+        # status = Status(code=Code.OK, message="Success")
+        # log(INFO, f"[Client {self.partition_id}] accuracy: {accuracy}")
+        # return EvaluateRes(
+        #     status=status,
+        #     loss=loss,
+        #     num_examples=len(self.valloader),
+        #     metrics={"accuracy": accuracy},
+        # )
+        # DO NOTHING HERE
+        return EvaluateRes(status=Status(code=Code.OK, message="Success"), loss=1, num_examples=1, metrics={})
 
     def _save_validation_results(self, val_labels, val_predictions, server_round: int):
         np.savez_compressed(

@@ -209,6 +209,7 @@ class MetricsOptimizer(OptimizerStrategy):
                     "pseudo",
                     use_logsum=True,
                     server_round=server_round,
+                    # over_all_classes=True,
                     # use_ceiled_costs=True,  # TODO: remove
                 )
             case "avg":
@@ -557,20 +558,21 @@ class MetricsOptimizer(OptimizerStrategy):
                             ))
                         )
                         phi = np.transpose(phi, axes=[1, 2, 3, 4, 0]).reshape(1 * 3 * 32 * 32, len(explainers))
+                        scores = np.mean(
+                            np.mean(gamma_preds - phi.reshape(1, 3 * 32 * 32, len(explainers)), axis=0), axis=0
+                        )
                         try:
                             weights[ExplainerMetrics.CAPTUM_ATTACK_COMPARATOR][c] = (
                                 np.array([1.0]) if len(explainers) == 1 else self._csvolve_sensitivity(phi, gamma_preds)
                             )
                         except cp.error.SolverError:
+                            print("Use scoring instead")
                             gamma_preds = gamma_preds - phi.reshape(1, 3 * 32 * 32, len(explainers))
                             gamma_preds = 1 / np.mean(np.mean(gamma_preds, axis=0), axis=0)
                             w = gamma_preds
                             assert w.shape == (len(explainers),)
                             w = (w - np.min(w)) / (np.max(w) - np.min(w))
                             weights[metric][c] = w
-                        scores = np.mean(
-                            np.mean(gamma_preds - phi.reshape(1, 3 * 32 * 32, len(explainers)), axis=0), axis=0
-                        )
                         assert not np.any(np.isnan(weights[ExplainerMetrics.CAPTUM_ATTACK_COMPARATOR][c]))
                         for idx, ex in enumerate(explainers):
                             print(f"Method: {ex} | Metric: {metric} | Class {c}: {scores[idx]}")
@@ -1231,6 +1233,7 @@ def _pymoo_aggregate_weights(
     over_all_classes=False,
     server_round=None,
     use_ceiled_costs=False,
+    n_gen=1000,
 ):
     from pymoo.core.problem import ElementwiseProblem
     from pymoo.algorithms.moo.nsga2 import NSGA2
@@ -1241,7 +1244,6 @@ def _pymoo_aggregate_weights(
     from pymoo.termination import get_termination
     from pymoo.optimize import minimize
     from pymoo.constraints.as_obj import ConstraintsAsObjective
-    from pymoo.constraints.as_penalty import ConstraintsAsPenalty
     from pymoo.mcdm.pseudo_weights import PseudoWeights
     from pymoo.mcdm.high_tradeoff import HighTradeoffPoints
     from pymoo.decomposition.aasf import AASF
@@ -1249,7 +1251,6 @@ def _pymoo_aggregate_weights(
     from pymoo.decomposition.tchebicheff import Tchebicheff
     from pymoo.decomposition.weighted_sum import WeightedSum
 
-    # TODO: Test over all classes
     # TODO: Add more objectives e.g., minimize sparseness, optimize for all metrics e.g., metric preference as added variable or cost as added variable
     match alg:
         case "nsga2":
@@ -1281,7 +1282,7 @@ def _pymoo_aggregate_weights(
     nf_s = []
     assert p.ndim == 1
     assert c.ndim == 1
-    termination = get_termination("n_gen", 1000)
+    termination = get_termination("n_gen", n_gen)
     result_weights = {}
     for cl in class_attr.keys():
         if over_all_classes:

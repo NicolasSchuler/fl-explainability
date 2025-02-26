@@ -4,7 +4,7 @@ from flwr.client import Client, ClientApp
 from flwr.common import Context
 
 from fl_explainer.clients.explainer_client import client_fn
-from fl_explainer.strategies.explainer_optimize import explainer_server_fn
+from fl_explainer.strategies.explainer import explainer_server_fn
 
 server_fn = explainer_server_fn
 
