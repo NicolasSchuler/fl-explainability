@@ -35,7 +35,6 @@ class Metric:
         self.history = []
 
     def _explainer_func_captum(self, inputs, target, **kwargs):
-        cleanup()
         if isinstance(inputs, torch.Tensor):
             attribution = self._explainer_func_callable(self.model, inputs, target, **kwargs)
             return torch.from_numpy(attribution)

@@ -34,20 +34,20 @@ explainer_methods: List[ExplainerMethods] = [
 ]
 explainer_methods_kwargs: Dict[ExplainerMethods, Dict] = {}
 explainer_metrics: List[ExplainerMetrics] = [
-    # ExplainerMetrics.QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE,  # NOT FOR LONG TAKING METHODS
+    ExplainerMetrics.QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE,  # NOT FOR LONG TAKING METHODS
     # ExplainerMetrics.CAPTUM_ATTACK_COMPARATOR,
-    # ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION,
-    # ExplainerMetrics.QUANTUS_FAITHFULNESS_PIXEL_FLIPPING,
-    # ExplainerMetrics.CAPTUM_INFIDELITY,
-    # ExplainerMetrics.QUANTUS_RANDOMISATION_MPRT,  # NOT FOR LONG TAKING METHODS
-    # ExplainerMetrics.QUANTUS_FAITHFULNESS_REGION_PERTURBATION,
-    # ExplainerMetrics.IROF,
-    # ExplainerMetrics.IAUC,
-    # ExplainerMetrics.QUANTUS_FAITHFULNESS_ESTIMATE,
-    # ExplainerMetrics.QUANTUS_FAITHFULNESS_ROAD,
-    # ExplainerMetrics.QUANTUS_COMPLEXITY_SPARSENESS,
-    # ExplainerMetrics.QUANTUS_FAITHFULNESS_SELECTIVITY,
-    # ExplainerMetrics.CAPTUM_SENSITIVITY,  # NOT FOR LONG TAKING METHODS
+    ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION,
+    ExplainerMetrics.QUANTUS_FAITHFULNESS_PIXEL_FLIPPING,
+    ExplainerMetrics.CAPTUM_INFIDELITY,
+    ExplainerMetrics.QUANTUS_RANDOMISATION_MPRT,  # NOT FOR LONG TAKING METHODS
+    ExplainerMetrics.QUANTUS_FAITHFULNESS_REGION_PERTURBATION,
+    ExplainerMetrics.IROF,
+    ExplainerMetrics.IAUC,
+    ExplainerMetrics.QUANTUS_FAITHFULNESS_ESTIMATE,
+    ExplainerMetrics.QUANTUS_FAITHFULNESS_ROAD,
+    ExplainerMetrics.QUANTUS_COMPLEXITY_SPARSENESS,
+    ExplainerMetrics.QUANTUS_FAITHFULNESS_SELECTIVITY,
+    ExplainerMetrics.CAPTUM_SENSITIVITY,  # NOT FOR LONG TAKING METHODS
     # ExplainerMetrics.QUANTUS_ROBUSTNESS_AVG_SENSITIVITY,  # NOT FOR LONG TAKING METHODS
     # ExplainerMetrics.QUANTUS_ROBUSTNESS_MAX_SENSITIVITY,
 ]
