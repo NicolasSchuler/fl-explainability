@@ -451,6 +451,10 @@ def calc_captum_guided_gradcam(
     img_formatted = []
     # Baselines is black image see original paper
     for img, target in zip(test_images_vb, test_labels_vb):
+        # FIX: Pytorch bug
+        img = img.detach().clone()
+        target = target.detach().clone()
+
         attribution = (cap.attribute(inputs=img, target=target)).detach().cpu().numpy()
         predictions = net(img).detach().cpu().numpy()
         test_images_formatted = np.swapaxes(np.swapaxes(img.detach().cpu().numpy(), 1, -1), 1, 2)
