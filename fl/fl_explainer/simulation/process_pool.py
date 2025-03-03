@@ -269,6 +269,8 @@ class ProcessPoolSimulator(Simulation):
             ins.config["dp.epsilon"] = self._config["pyproject"]["tool"]["flwr"]["app"]["config"]["dp-epsilon"]
             ins.config["dp.delta"] = self._config["pyproject"]["tool"]["flwr"]["app"]["config"]["dp-delta"]
             ins.config["dp.order"] = self._config["pyproject"]["tool"]["flwr"]["app"]["config"]["dp-order"]
+            ins.config["dp.clipping_norm"] = self._config["pyproject"]["tool"]["flwr"]["app"]["config"]["clipping_norm"]
+
             if self._dp == "ClientSideAdaptiveClipping":
                 ins.config["dp.mode"] = "adaptive"
             else:

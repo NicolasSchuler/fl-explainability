@@ -1,3 +1,4 @@
+import copy
 import multiprocessing
 from logging import DEBUG, INFO
 from typing import Callable, Dict, List, Optional, cast
@@ -128,8 +129,6 @@ class FlowerClient(Client):
         else:
             train_loss = train(self.net, self.trainloader, self.local_epochs, self.device)
 
-        # Perform Differential Privacy -> if before
-        self._differential_privacy(self._get_params(ins), get_weights(self.net), ins.config, metrics, True)
         valloader = load_validation_data(self.fds)
         self.net.eval()
         if self.explainer_methods:
@@ -172,28 +171,28 @@ class FlowerClient(Client):
 
     @gpu_stats(device=device)
     def evaluate(self, ins: EvaluateIns) -> EvaluateRes:
-        # log(INFO, f"[Client {self.partition_id}] evaluate, config: {ins.config}")
-        # # Deserialize parameters to NumPy ndarray's
-        # params = self._get_params(ins)
+        log(INFO, f"[Client {self.partition_id}] evaluate, config: {ins.config}")
+        # Deserialize parameters to NumPy ndarray's
+        params = self._get_params(ins)
 
-        # set_weights(self.net, params)
-        # loss, accuracy = test(self.net, self.valloader, self.device)
-        # log(
-        #     INFO,
-        #     f"[Client {self.partition_id}] evaluation loss: {loss:.6f}; accuracy: {accuracy:.6f}",
-        # )
+        set_weights(self.net, params)
+        loss, accuracy = test(self.net, self.valloader, self.device)
+        log(
+            INFO,
+            f"[Client {self.partition_id}] evaluation loss: {loss:.6f}; accuracy: {accuracy:.6f}",
+        )
 
-        # # Build and return response
-        # status = Status(code=Code.OK, message="Success")
-        # log(INFO, f"[Client {self.partition_id}] accuracy: {accuracy}")
-        # return EvaluateRes(
-        #     status=status,
-        #     loss=loss,
-        #     num_examples=len(self.valloader),
-        #     metrics={"accuracy": accuracy},
-        # )
+        # Build and return response
+        status = Status(code=Code.OK, message="Success")
+        log(INFO, f"[Client {self.partition_id}] accuracy: {accuracy}")
+        return EvaluateRes(
+            status=status,
+            loss=loss,
+            num_examples=len(self.valloader),
+            metrics={"accuracy": accuracy},
+        )
         # DO NOTHING HERE
-        return EvaluateRes(status=Status(code=Code.OK, message="Success"), loss=1, num_examples=1, metrics={})
+        # return EvaluateRes(status=Status(code=Code.OK, message="Success"), loss=1, num_examples=1, metrics={})
 
     def _save_validation_results(self, val_labels, val_predictions, server_round: int):
         np.savez_compressed(
@@ -205,39 +204,54 @@ class FlowerClient(Client):
     def _differential_privacy(self, server_to_client_params, client_to_server_params, config, metrics, before):
         if "dp" in config:
             log(INFO, "Performing Differential Privacy")
-            assert all(
-                k in config
-                for k in ["dp.order", "dp.mode", "dp.sensitivity", "dp.epsilon", "dp.delta", "clipping_norm"]
-            )
-            if config["dp.order"] == "before" and before or config["dp.order"] == "after" and not before:
-                if config["dp.mode"] == "adaptive":
-                    norm_bit = compute_adaptive_clip_model_update(
-                        client_to_server_params, server_to_client_params, float(config["clipping_norm"])
-                    )
-                    metrics[KEY_NORM_BIT] = norm_bit
-                elif config["dp.mode"] == "fixed":
-                    compute_clip_model_update(
-                        client_to_server_params, server_to_client_params, float(config["clipping_norm"])
-                    )
-                c2s_params_noise = add_localdp_gaussian_noise_to_params(
-                    ndarrays_to_parameters(client_to_server_params),
-                    float(config["dp.sensitivity"]),
-                    float(config["dp.epsilon"]),
-                    float(config["dp.delta"]),
+            if config["dp.mode"] == "adaptive":
+                norm_bit = compute_adaptive_clip_model_update(
+                    client_to_server_params, server_to_client_params, float(config["dp.clipping_norm"])
                 )
+                metrics[KEY_NORM_BIT] = norm_bit
+            elif config["dp.mode"] == "fixed":
+                updates = [np.subtract(x, y) for (x, y) in zip(client_to_server_params, server_to_client_params)]
+                for idx, _ in enumerate(updates):
+                    updates[idx] = updates[idx] * min(1, config["dp.clipping_norm"] / np.linalg.norm(updates[idx]))
+
+                for idx, _ in enumerate(client_to_server_params):
+                    client_to_server_params[idx] = np.array(server_to_client_params[idx] + updates[idx])
+
+                set_weights(self.net, client_to_server_params)
+                std = float(
+                    config["dp.sensitivity"] * np.sqrt(2 * np.log(1.25 / config["dp.delta"])) / config["dp.epsilon"]
+                )
+
+                with torch.no_grad():
+                    for name, param in self.net.named_parameters():
+                        noise = (torch.randn(param.size()) * std).to(self.device)
+                        # param.add_(noise)
+                        if "block" in name:
+                            # DO NOTHING!
+                            pass
+                        elif "classifier" in name:
+                            # DO NOTHING!
+                            pass
+                        elif "bias" in name:
+                            param.add_(noise)
+
+                        elif "fc" in name:
+                            param.add_(noise)
+                        elif "features.0" in name:
+                            param.add_(noise)
+                        elif "features.7" in name:
+                            param.add_(noise)
+                        else:
+                            raise ValueError("Unprocessed Layer")
                 noise_value = (
                     float(config["dp.sensitivity"])
                     * np.sqrt(2 * np.log(1.25 / float(config["dp.delta"])))
                     / float(config["dp.epsilon"])
                 )
 
-                # Set new weights
-                set_weights(self.net, parameters_to_ndarrays(c2s_params_noise))
                 log(INFO, f"Local Differential Privacy Noise applied with: {noise_value}")
-            elif config["dp.order"] not in ["before", "after"]:
-                raise ValueError("Differential Privacy must be applied before generating explanations or after.")
-            else:
-                log(DEBUG, "Skipped performing Differential Privacy")
+        else:
+            log(DEBUG, "Skipped performing Differential Privacy")
 
     def _calculate_metric(
         self,

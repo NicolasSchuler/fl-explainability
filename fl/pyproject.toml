@@ -101,7 +101,7 @@ serverapp = "fl_explainer.server_app:server_app"
 clientapp = "fl_explainer.fn:client_app"
 
 [tool.flwr.app.config]
-num-server-rounds = 25
+num-server-rounds = 150
 fraction-fit = 1.0
 local-epochs = 1
 fraction-evaluate = 1.0
@@ -134,11 +134,11 @@ initial_clipping_norm = 0.1
 target_clipped_quantile = 0.5
 clip_norm_lr = 0.2
 clipped_count_stddev = 1.0
-noise_multiplier = 1.0
-clipping_norm = 10.0
-dp-sensitivity = 1.0
-dp-epsilon = 3.0
-dp-delta = 0.1
+noise_multiplier = 2
+clipping_norm = 0.5
+dp-sensitivity = 1.2
+dp-epsilon = 5.0
+dp-delta = 0.0001
 dp-order = "before"
 # FedXAI
 distance = "klbd"
