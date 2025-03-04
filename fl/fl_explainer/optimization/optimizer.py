@@ -137,20 +137,45 @@ class MetricsOptimizer(OptimizerStrategy):
 
         # XAI-Methods Cost
         method_costs = OrderedDict([
-            (ExplainerMethods.CAPTUM_SALIENCY, 0.9861),
-            (ExplainerMethods.CAPTUM_DEEPLIFT, 0.9009),
-            (ExplainerMethods.CAPTUM_INPUT_X_GRADIENT, 0.9001),
-            (ExplainerMethods.CAPTUM_INTEGRATED_GRADIENTS, 0.950),
-            (ExplainerMethods.CAPTUM_GUIDED_BACKPROP, 0.8997),
-            (ExplainerMethods.CAPTUM_GUIDED_GRADCAM, 0.8962),
-            (ExplainerMethods.CAPTUM_DECONVOLUTION, 1.5841),
-            (ExplainerMethods.CAPTUM_DEEPLIFT_SHAP, 1.1770),
-            (ExplainerMethods.CAPTUM_GRADIENT_SHAP, 1.1284),
-            (ExplainerMethods.PYTORCH_GRAD_CAM, 1.2470),
-            (ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS, 1.2991),
-            (ExplainerMethods.PYTORCH_GRAD_CAM_SCORE, 1.4890),
-            (ExplainerMethods.PYTORCH_GRAD_CAM_HIRES, 1.3572),
-            (ExplainerMethods.PYTORCH_SHAPLEY_CAM, 1.4),
+            # First Revision
+            #
+            # (ExplainerMethods.CAPTUM_SALIENCY, 0.9861),
+            # (ExplainerMethods.CAPTUM_DEEPLIFT, 0.9009),
+            # (ExplainerMethods.CAPTUM_INPUT_X_GRADIENT, 0.9001),
+            # (ExplainerMethods.CAPTUM_INTEGRATED_GRADIENTS, 0.950),
+            # (ExplainerMethods.CAPTUM_GUIDED_BACKPROP, 0.8997),
+            # (ExplainerMethods.CAPTUM_GUIDED_GRADCAM, 0.8962),
+            # (ExplainerMethods.CAPTUM_DECONVOLUTION, 1.5841),
+            # (ExplainerMethods.CAPTUM_DEEPLIFT_SHAP, 1.1770),
+            # (ExplainerMethods.CAPTUM_GRADIENT_SHAP, 1.1284),
+            # (ExplainerMethods.PYTORCH_GRAD_CAM, 1.2470),
+            # (ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS, 1.2991),
+            # (ExplainerMethods.PYTORCH_GRAD_CAM_SCORE, 1.4890),
+            # (ExplainerMethods.PYTORCH_GRAD_CAM_HIRES, 1.3572),
+            # (ExplainerMethods.PYTORCH_SHAPLEY_CAM, 1.4),
+            #
+            # Second Revision with Rashomon Effect Data (Median)
+            #
+            (ExplainerMethods.CAPTUM_SALIENCY, 0.8949395094987267),
+            (ExplainerMethods.CAPTUM_DEEPLIFT, 0.90459281099902),
+            (ExplainerMethods.CAPTUM_INPUT_X_GRADIENT, 0.8927023210126208),
+            (ExplainerMethods.CAPTUM_INTEGRATED_GRADIENTS, 0.9373682830009784),
+            (ExplainerMethods.CAPTUM_GUIDED_BACKPROP, 0.8931418835018121),
+            (ExplainerMethods.CAPTUM_GUIDED_GRADCAM, 0.9063176044983265),
+            (ExplainerMethods.CAPTUM_DECONVOLUTION, 0.8938226494992705),
+            (ExplainerMethods.CAPTUM_DEEPLIFT_SHAP, 1.1021048370002973),
+            (ExplainerMethods.CAPTUM_GRADIENT_SHAP, 0.9155999534996226),
+            (ExplainerMethods.PYTORCH_GRAD_CAM, 0.919008445003783),
+            (ExplainerMethods.PYTORCH_GRAD_CAM_KPCA, 0.8951184165052837),
+            (ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS, 0.9133607674975792),
+            (ExplainerMethods.PYTORCH_GRAD_CAM_SCORE, 1.0834061309979006),
+            (ExplainerMethods.PYTORCH_GRAD_CAM_HIRES, 0.945382307501859),
+            (ExplainerMethods.PYTORCH_GRAD_CAM_ABLATION, 1.0291864680075378),
+            (ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN, 0.9009472350007854),
+            (ExplainerMethods.PYTORCH_GRAD_CAM_X, 0.9128241454982344),
+            (ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN_GRAD, 0.9144853515026625),
+            (ExplainerMethods.PYTORCH_SHAPLEY_CAM, 1.4465310089981358),
+            (ExplainerMethods.PYTHON_LIME, 13.05382997100969),
         ])
         # normalize costs
         m = np.linalg.norm(np.array(np.array(list(method_costs.values()))))
@@ -1398,7 +1423,7 @@ def _pymoo_aggregate_weights(
         rw[n] = result_weights[n]
 
     np.savez(
-        f"/mnt/lexar/fl/fl/matrices_{server_round}.npz",
+        f"./matrices_{server_round}.npz",
         p=p,
         c=c,
         a_s=np.array(a_s),

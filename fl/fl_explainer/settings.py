@@ -16,11 +16,6 @@ explainer_methods: List[ExplainerMethods] = [
     ExplainerMethods.CAPTUM_GRADIENT_SHAP,
     ExplainerMethods.PYTORCH_GRAD_CAM,
     ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS,
-    # ExplainerMethods.PYTORCH_GRAD_CAM_X,
-    # ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN,
-    # ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN_GRAD,
-    # ExplainerMethods.PYTORCH_GRAD_CAM_KPCA,
-    # ExplainerMethods.PYTORCH_GRAD_CAM_ABLATION,
     ExplainerMethods.PYTORCH_GRAD_CAM_HIRES,
     ExplainerMethods.PYTORCH_GRAD_CAM_SCORE,
     ExplainerMethods.PYTORCH_SHAPLEY_CAM,
@@ -30,20 +25,25 @@ explainer_methods: List[ExplainerMethods] = [
     ExplainerMethods.CAPTUM_INPUT_X_GRADIENT,
     ExplainerMethods.CAPTUM_INTEGRATED_GRADIENTS,
     ExplainerMethods.CAPTUM_GUIDED_GRADCAM,
+    ExplainerMethods.PYTORCH_GRAD_CAM_X,
+    ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN,
+    ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN_GRAD,
+    ExplainerMethods.PYTORCH_GRAD_CAM_KPCA,
+    ExplainerMethods.PYTORCH_GRAD_CAM_ABLATION,
     # ExplainerMethods.PYTHON_LIME,
 ]
 explainer_methods_kwargs: Dict[ExplainerMethods, Dict] = {}
 explainer_metrics: List[ExplainerMetrics] = [
-    # ExplainerMetrics.QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE,  # NOT FOR LONG TAKING METHODS
+    ExplainerMetrics.QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE,  # NOT FOR LONG TAKING METHODS
     ExplainerMetrics.CAPTUM_ATTACK_COMPARATOR,
-    # ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION,
+    ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_PIXEL_FLIPPING,
     ExplainerMetrics.CAPTUM_INFIDELITY,
     # ExplainerMetrics.QUANTUS_RANDOMISATION_MPRT,  # NOT FOR LONG TAKING METHODS
     ExplainerMetrics.QUANTUS_FAITHFULNESS_REGION_PERTURBATION,
-    # ExplainerMetrics.IROF,
-    # ExplainerMetrics.IAUC,
-    # ExplainerMetrics.QUANTUS_FAITHFULNESS_ESTIMATE,
+    ExplainerMetrics.IROF,
+    ExplainerMetrics.IAUC,
+    ExplainerMetrics.QUANTUS_FAITHFULNESS_ESTIMATE,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_ROAD,
     # ExplainerMetrics.QUANTUS_COMPLEXITY_SPARSENESS,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_SELECTIVITY,
