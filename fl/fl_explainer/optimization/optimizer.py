@@ -120,14 +120,14 @@ class MetricsOptimizer(OptimizerStrategy):
             fieldnames = ["method", "metric", "class", "result"]
             writer = csv.DictWriter(csv_file, fieldnames=fieldnames)
             writer.writeheader()
-            if self.stored_weights is None:
-                weights = self._calc_individual_weights(class_attr, test_images, loader, self.explainers, writer)
-                self.stored_weights = weights
-            else:
-                # need to do in order to compare against
-                self._calc_individual_weights(class_attr, test_images, loader, self.explainers, writer)
-                # set to old weights
-                weights = self.stored_weights
+            # if self.stored_weights is None:
+            weights = self._calc_individual_weights(class_attr, test_images, loader, self.explainers, writer)
+            # self.stored_weights = weights
+            # else:
+            # need to do in order to compare against
+            # self._calc_individual_weights(class_attr, test_images, loader, self.explainers, writer)
+            # set to old weights
+            # weights = self.stored_weights
 
         # Ceil and Floor
         # for k in weights.keys():

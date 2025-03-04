@@ -1,11 +1,9 @@
-import copy
 from logging import DEBUG, INFO
 from typing import Callable, Dict, List, Optional, Type, Union
 
 from fl_explainer.strategies.optimize import FedXAI
-from flwr.common.differential_privacy import add_gaussian_noise_to_params, compute_clip_model_update, compute_stdv
+from flwr.common.differential_privacy import compute_stdv
 import numpy as np
-from pandas import Int64Dtype
 from scipy.stats import spearmanr
 from sklearn.metrics import accuracy_score
 import torch
@@ -25,9 +23,6 @@ from flwr.server import ServerAppComponents, ServerConfig
 from flwr.server.client_manager import ClientManager
 from flwr.server.client_proxy import ClientProxy
 from flwr.server.strategy import (
-    DifferentialPrivacyClientSideAdaptiveClipping,
-    DifferentialPrivacyClientSideFixedClipping,
-    DifferentialPrivacyServerSideAdaptiveClipping,
     FedAvg,
     FedAvgM,
     FedMedian,
@@ -37,8 +32,6 @@ from flwr.server.strategy import (
     Krum,
     Strategy,
 )
-from flwr.server.strategy.dp_fixed_clipping import DifferentialPrivacyServerSideFixedClipping
-
 from fl_explainer.common import ExplainerMethods, ExplainerMetrics
 from fl_explainer.constants import BASE_PATH
 from fl_explainer.metrics.metrics import Metric

@@ -3,6 +3,7 @@ from typing import Callable, Dict, List, Optional, Type, Union
 
 from fl_explainer.optimization.optimizer import MetricsOptimizer
 from fl_explainer.strategies.optimize import FedXAI
+from flwr.common.differential_privacy import compute_stdv
 import numpy as np
 import torch
 from flwr.common import (
@@ -21,9 +22,6 @@ from flwr.server import ServerAppComponents, ServerConfig
 from flwr.server.client_manager import ClientManager
 from flwr.server.client_proxy import ClientProxy
 from flwr.server.strategy import (
-    DifferentialPrivacyClientSideAdaptiveClipping,
-    DifferentialPrivacyClientSideFixedClipping,
-    DifferentialPrivacyServerSideAdaptiveClipping,
     FedAvg,
     FedAvgM,
     FedMedian,
@@ -33,8 +31,6 @@ from flwr.server.strategy import (
     Krum,
     Strategy,
 )
-from flwr.server.strategy.dp_fixed_clipping import DifferentialPrivacyServerSideFixedClipping
-
 from fl_explainer.common import ExplainerMethods, ExplainerMetrics
 from fl_explainer.constants import BASE_PATH
 from fl_explainer.models import get_model
@@ -77,6 +73,9 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             self.net = self.model_fn()
             self.net.to(self.device)
             self.explanations = {}
+            self.dp = kwargs.pop("dp")
+            self.dp_config = kwargs.pop("dp_config")
+            self.strategy = self
             super().__init__(*pos_args, **kwargs)
 
         def evaluate(self, server_round, parameters):
@@ -165,7 +164,79 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             results: list[tuple[ClientProxy, FitRes]],
             failures: list[Union[tuple[ClientProxy, FitRes], BaseException]],
         ) -> tuple[Optional[Parameters], dict[str, Scalar]]:
-            return super().aggregate_fit(server_round, results, failures)
+            # TODO: Adaptive Clipping Support
+            if self.dp == "ServerSideFixedClipping" or self.dp == "ClientSideFixedClipping":
+                if failures:
+                    return None, {}
+
+                if "ServerSideFixedClipping":
+                    cur_params = get_weights(self.net)
+
+                    for _, res in results:
+                        params = parameters_to_ndarrays(res.parameters)
+                        # Compute and clip update
+                        updates = [np.subtract(x, y) for (x, y) in zip(params, cur_params)]
+
+                        for idx, _ in enumerate(updates):
+                            updates[idx] = updates[idx] * min(
+                                1, self.dp_config["clipping_norm"] / np.linalg.norm(updates[idx])
+                            )
+
+                        for i, _ in enumerate(cur_params):
+                            params[i] = cur_params[i] + updates[i]
+
+                        log(
+                            INFO,
+                            "aggregate_fit: parameters are clipped by value: %.4f.",
+                            self.dp_config["clipping_norm"],
+                        )
+                        # Convert back to parameters
+                        res.parameters = ndarrays_to_parameters(params)
+
+                # Pass the new parameters for aggregation
+                aggregated_params, metrics = super().aggregate_fit(server_round, results, failures)
+
+                # Add Gaussian Noise
+                set_weights(self.net, parameters_to_ndarrays(aggregated_params))
+                std = float(
+                    (self.dp_config["noise_multiplier"] * self.dp_config["clipping_norm"])
+                    / self.dp_config["num_sampled_clients"]
+                )
+                with torch.no_grad():
+                    for name, param in self.net.named_parameters():
+                        noise = (torch.randn(param.size()) * std).to(self.device)
+                        # param.add_(noise)
+                        if "block" in name:
+                            # DO NOTHING!
+                            pass
+                        elif "classifier" in name:
+                            # DO NOTHING!
+                            pass
+                        elif "bias" in name:
+                            param.add_(noise)
+
+                        elif "fc" in name:
+                            param.add_(noise)
+                        elif "features.0" in name:
+                            param.add_(noise)
+                        elif "features.7" in name:
+                            param.add_(noise)
+                        else:
+                            raise ValueError("Unprocessed Layer")
+                aggregated_params = ndarrays_to_parameters(get_weights(self.net))
+                log(
+                    INFO,
+                    "aggregate_fit: central DP noise with %.4f stdev added",
+                    compute_stdv(
+                        self.dp_config["noise_multiplier"],
+                        self.dp_config["clipping_norm"],
+                        self.dp_config["num_sampled_clients"],
+                    ),
+                )
+
+                return aggregated_params, metrics
+            else:
+                return super().aggregate_fit(server_round, results, failures)
 
     return ExplainerStrategy
 
@@ -228,6 +299,25 @@ def explainer_server_fn(context: Context, fds=None, algorithm: str = "FedAvg", d
             config["run_id"] = run_id
             config["distance"] = str(context.run_config["distance"])
 
+    dp_config = {}
+    match dp:
+        case "ClientSideAdaptiveClipping" | "ServerSideAdaptiveClipping":
+            dp_config["noise_multiplier"] = float(context.run_config["noise_multiplier"])
+            dp_config["num_sampled_clients"] = min_available_clients
+            dp_config["initial_clipping_norm"] = float(context.run_config["initial_clipping_norm"])
+            dp_config["target_clipped_quantile"] = float(context.run_config["target_clipped_quantile"])
+            dp_config["clip_norm_lr"] = float(context.run_config["clip_norm_lr"])
+            dp_config["clipped_count_stddev"] = float(context.run_config["clipped_count_stddev"])
+        case "ClientSideFixedClipping" | "ServerSideFixedClipping":
+            dp_config["noise_multiplier"] = float(context.run_config["noise_multiplier"])
+            dp_config["clipping_norm"] = float(context.run_config["clipping_norm"])
+            dp_config["num_sampled_clients"] = min_available_clients
+        case None:
+            # do nothing
+            pass
+        case _:
+            raise ValueError("Differential Privacy method not recognized")
+
     ExplainerStrategy = generate_explainer_strategy(base_strategy)  # type: ignore
     strategy = ExplainerStrategy(
         context=context,
@@ -243,34 +333,9 @@ def explainer_server_fn(context: Context, fds=None, algorithm: str = "FedAvg", d
         explainer_metrics_kwargs=explainer_metrics_kwargs,
         **config,
         fds=fds,
+        dp=dp,
+        dp_config=dp_config,
     )  # type: ignore
-
-    dp_config = {}
-    match dp:
-        case "ClientSideAdaptiveClipping" | "ServerSideAdaptiveClipping":
-            dp_config["noise_multiplier"] = float(context.run_config["noise_multiplier"])
-            dp_config["num_sampled_clients"] = min_available_clients
-            dp_config["initial_clipping_norm"] = float(context.run_config["initial_clipping_norm"])
-            dp_config["target_clipped_quantile"] = float(context.run_config["target_clipped_quantile"])
-            dp_config["clip_norm_lr"] = float(context.run_config["clip_norm_lr"])
-            dp_config["clipped_count_stddev"] = float(context.run_config["clipped_count_stddev"])
-            if dp == "ClientSideAdaptiveClipping":
-                strategy = DifferentialPrivacyClientSideAdaptiveClipping(strategy, **dp_config)
-            else:
-                strategy = DifferentialPrivacyServerSideAdaptiveClipping(strategy, **dp_config)
-        case "ClientSideFixedClipping" | "ServerSideFixedClipping":
-            dp_config["noise_multiplier"] = float(context.run_config["noise_multiplier"])
-            dp_config["clipping_norm"] = float(context.run_config["clipping_norm"])
-            dp_config["num_sampled_clients"] = min_available_clients
-            if dp == "ClientSideFixedClipping":
-                strategy = DifferentialPrivacyClientSideFixedClipping(strategy, **dp_config)
-            else:
-                strategy = DifferentialPrivacyServerSideFixedClipping(strategy, **dp_config)
-        case None:
-            # do nothing
-            pass
-        case _:
-            raise ValueError("Differential Privacy method not recognized")
 
     config = ServerConfig(num_rounds=num_rounds, round_timeout=None)
 
