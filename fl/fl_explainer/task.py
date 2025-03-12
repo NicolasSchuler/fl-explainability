@@ -131,7 +131,7 @@ def load_validation_data(fds: FederatedDataset):
     return fds.load_split("test")
 
 
-def train(net, trainloader, epochs: int, device, weight_decay=0):
+def train(net, trainloader, epochs: int, device, weight_decay=0, client_id=None):
     ("""Train the model on the training set.""",)
     net.to(device)  # move model to GPU if available
     criterion = torch.nn.CrossEntropyLoss().to(device)
@@ -145,7 +145,15 @@ def train(net, trainloader, epochs: int, device, weight_decay=0):
         for batch in trainloader:
             optimizer.zero_grad(set_to_none=True)
             with torch.autocast(device_type=str(device), enabled=True):
-                loss = criterion(net(batch["img"].to(device)), batch["label"].to(device))
+                if client_id and client_id in [5]:
+                    # Shift labels
+                    # labels = (batch["label"] + 1) % 10
+                    # Random labels
+                    # labels = torch.randint(0, 10, batch["label"].shape)
+                    pass
+                else:
+                    labels = batch["label"]
+                loss = criterion(net(batch["img"].to(device)), labels.to(device))
             scaler.scale(loss).backward()
             scaler.step(optimizer)
             scale = scaler.get_scale()

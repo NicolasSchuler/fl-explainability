@@ -1,9 +1,10 @@
-import copy
+import math
 import multiprocessing
 from logging import DEBUG, INFO
 from typing import Callable, Dict, List, Optional, cast
 
 import numpy as np
+from quantus import PyTorchModel
 import ray
 import torch
 from flwr.client import Client
@@ -23,9 +24,7 @@ from flwr.common import (
     parameters_to_ndarrays,
 )
 from flwr.common.differential_privacy import (
-    add_localdp_gaussian_noise_to_params,
     compute_adaptive_clip_model_update,
-    compute_clip_model_update,
 )
 from flwr.common.differential_privacy_constants import KEY_NORM_BIT
 from flwr.common.logger import log
@@ -33,15 +32,11 @@ from flwr_datasets import FederatedDataset
 from sklearn.metrics import accuracy_score
 
 from fl_explainer.common import ClientMethods, ExplainerMethods, ExplainerMetrics
-from fl_explainer.constants import BASE_PATH
+from fl_explainer.constants import BASE_PATH, SEED
 from fl_explainer.metrics.metrics import Metric
 from fl_explainer.models import get_model
 from fl_explainer.settings import (
     device,
-    explainer_methods,
-    explainer_methods_kwargs,
-    explainer_metrics,
-    explainer_metrics_kwargs,
 )
 from fl_explainer.task import (
     get_weights,
@@ -124,7 +119,13 @@ class FlowerClient(Client):
             semaphore = self.context.node_config.pop("semaphore")
             assert isinstance(semaphore, multiprocessing.synchronize.Semaphore)
             semaphore.acquire()  # type: ignore
-            train_loss = train(self.net, self.trainloader, self.local_epochs, self.device, weight_decay=weight_decay)
+            train_loss = train(
+                self.net,
+                self.trainloader,
+                self.local_epochs,
+                self.device,
+                weight_decay=weight_decay,
+            )
             semaphore.release()  # type: ignore
         else:
             train_loss = train(self.net, self.trainloader, self.local_epochs, self.device)
@@ -167,7 +168,22 @@ class FlowerClient(Client):
         parameters_updated = ndarrays_to_parameters(ndarrays_updated)
         metrics["train_loss"] = train_loss
         metrics["val_loss"] = val_loss
-        return FitRes(status=status, parameters=parameters_updated, num_examples=len(self.trainloader), metrics=metrics)
+
+        # if self.partition_id in [5]:
+        #     # Over-reporting
+        #     num_examples = math.ceil(len(self.trainloader) * 2)
+        # else:
+        if self.partition_id in [5, 6, 7, 8]:
+            pyt = PyTorchModel(self.net, device=str(self.device))
+            gen = pyt.get_random_layer_generator(seed=SEED)
+            *_, last = gen
+            _name, m = last
+            ndarrays_updated = get_weights(m)
+            parameters_updated = ndarrays_to_parameters(ndarrays_updated)
+        else:
+            pass
+        num_examples = len(self.trainloader)
+        return FitRes(status=status, parameters=parameters_updated, num_examples=num_examples, metrics=metrics)
 
     @gpu_stats(device=device)
     def evaluate(self, ins: EvaluateIns) -> EvaluateRes:
