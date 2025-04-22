@@ -2,6 +2,7 @@
 from abc import ABC, abstractmethod
 from collections import OrderedDict
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Optional, Sequence
 from captum.robust import FGSM, PGD
 from fl_explainer.constants import IROF_SEGMENTS_SIZE, LR, SEED
@@ -79,7 +80,7 @@ class MetricsOptimizer(OptimizerStrategy):
         self.device = device
         self.history = MetricsOptimizerHistory(self.num_classes, {})
         self.epsilon = epsilon
-        self.num_samples = 250
+        self.num_samples = 500
         self.perturb_radius = 0.1
         self.floor_limit = floor_limit
         self.ceil_limit = ceil_limit
@@ -96,8 +97,9 @@ class MetricsOptimizer(OptimizerStrategy):
         explanations = []
         test_images = []
         test_labels = []
-        for explainer in self.explainers:
+        for idx, explainer in enumerate(self.explainers):
             explanation = explainer.explain(self.net, loader, self.device)
+            explanation.save(Path(f"./idv-{idx}-explanation"))
             # Undo post-processing
             explanation.test_images = (np.swapaxes(np.swapaxes(explanation.test_images, 2, 1), -1, 1) - 0.5) * 2
             explanation.attribution = np.swapaxes(np.swapaxes(explanation.attribution, 2, 1), -1, 1)
@@ -120,14 +122,7 @@ class MetricsOptimizer(OptimizerStrategy):
             fieldnames = ["method", "metric", "class", "result"]
             writer = csv.DictWriter(csv_file, fieldnames=fieldnames)
             writer.writeheader()
-            # if self.stored_weights is None:
             weights = self._calc_individual_weights(class_attr, test_images, loader, self.explainers, writer)
-            # self.stored_weights = weights
-            # else:
-            # need to do in order to compare against
-            # self._calc_individual_weights(class_attr, test_images, loader, self.explainers, writer)
-            # set to old weights
-            # weights = self.stored_weights
 
         # Ceil and Floor
         # for k in weights.keys():
@@ -137,23 +132,6 @@ class MetricsOptimizer(OptimizerStrategy):
 
         # XAI-Methods Cost
         method_costs = OrderedDict([
-            # First Revision
-            #
-            # (ExplainerMethods.CAPTUM_SALIENCY, 0.9861),
-            # (ExplainerMethods.CAPTUM_DEEPLIFT, 0.9009),
-            # (ExplainerMethods.CAPTUM_INPUT_X_GRADIENT, 0.9001),
-            # (ExplainerMethods.CAPTUM_INTEGRATED_GRADIENTS, 0.950),
-            # (ExplainerMethods.CAPTUM_GUIDED_BACKPROP, 0.8997),
-            # (ExplainerMethods.CAPTUM_GUIDED_GRADCAM, 0.8962),
-            # (ExplainerMethods.CAPTUM_DECONVOLUTION, 1.5841),
-            # (ExplainerMethods.CAPTUM_DEEPLIFT_SHAP, 1.1770),
-            # (ExplainerMethods.CAPTUM_GRADIENT_SHAP, 1.1284),
-            # (ExplainerMethods.PYTORCH_GRAD_CAM, 1.2470),
-            # (ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS, 1.2991),
-            # (ExplainerMethods.PYTORCH_GRAD_CAM_SCORE, 1.4890),
-            # (ExplainerMethods.PYTORCH_GRAD_CAM_HIRES, 1.3572),
-            # (ExplainerMethods.PYTORCH_SHAPLEY_CAM, 1.4),
-            #
             # Second Revision with Rashomon Effect Data (Median)
             #
             (ExplainerMethods.CAPTUM_SALIENCY, 0.8949395094987267),
@@ -250,8 +228,9 @@ class MetricsOptimizer(OptimizerStrategy):
         explanations = []
         test_images = []
         test_labels = []
-        for explainer in explainers:
+        for idx, explainer in enumerate(explainers):
             explanation = explainer.explain(self.net, loader, self.device)
+            explanation.save(Path(f"./agg-{idx}-explanation"))
             # Undo post-processing
             explanation.test_images = (np.swapaxes(np.swapaxes(explanation.test_images, 2, 1), -1, 1) - 0.5) * 2
             explanation.attribution = np.swapaxes(np.swapaxes(explanation.attribution, 2, 1), -1, 1)
@@ -1258,7 +1237,7 @@ def _pymoo_aggregate_weights(
     over_all_classes=False,
     server_round=None,
     use_ceiled_costs=False,
-    n_gen=1000,
+    n_gen=2000,
 ):
     from pymoo.core.problem import ElementwiseProblem
     from pymoo.algorithms.moo.nsga2 import NSGA2

@@ -46,6 +46,8 @@ INTERNAL_BATCH_SIZE = 10
 def _generate_test_images(loader, device) -> Tuple[torch.Tensor, torch.Tensor]:
     idxs = {}
     for idx, data in enumerate(loader):
+        if idx < 7419:
+            continue
         if len(idxs) == cifar10_classes:
             # gathered one sample from each class
             break
@@ -267,17 +269,13 @@ def _calc_captum_no_baseline(
     # Virtual Batching
     test_images_vb = torch.split(test_images, INTERNAL_BATCH_SIZE, dim=0)
     test_labels_vb = torch.split(test_labels, INTERNAL_BATCH_SIZE, dim=0)
-    # test_images_vb = (test_images,)
-    # test_labels_vb = (test_labels,)
     att = []
     preds = []
     img_formatted = []
 
     for img, target in zip(test_images_vb, test_labels_vb):
-        # FIX: Otherwise pytorch error
         img = img.detach().clone()
         target = target.detach().clone()
-
         attribution = cap.attribute(inputs=img, target=target).detach().cpu().numpy()
         predictions = net(img).detach().cpu().numpy()
         test_images_formatted = np.swapaxes(np.swapaxes(img.detach().cpu().numpy(), 1, -1), 1, 2)
@@ -289,7 +287,6 @@ def _calc_captum_no_baseline(
     attribution = np.concatenate(att)
     preds = np.concatenate(preds)
     imgs = np.concatenate(img_formatted)
-
     assert not np.isnan(attribution).any()
     return AttributionExplanation(
         attribution,
@@ -344,11 +341,10 @@ def _calc_captum(
     img_formatted = []
 
     for img, target in zip(test_images_vb, test_labels_vb):
-        # FIX: pytorch bug
         img = img.detach().clone()
         target = target.detach().clone()
 
-        attribution = (m.attribute(inputs=img, target=target, baselines=background_images)).detach().cpu().numpy()
+        attribution = (m.attribute(inputs=img, target=target, baselines=img * 0)).detach().cpu().numpy()
         predictions = net(img).detach().cpu().numpy()
         test_images_formatted = np.swapaxes(np.swapaxes(img.detach().cpu().numpy(), 1, -1), 1, 2)
         attribution = np.swapaxes(np.swapaxes(attribution, 1, -1), 1, 2)
@@ -451,7 +447,6 @@ def calc_captum_guided_gradcam(
     img_formatted = []
     # Baselines is black image see original paper
     for img, target in zip(test_images_vb, test_labels_vb):
-        # FIX: Pytorch bug
         img = img.detach().clone()
         target = target.detach().clone()
 

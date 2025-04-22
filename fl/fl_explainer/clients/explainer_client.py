@@ -173,15 +173,15 @@ class FlowerClient(Client):
         #     # Over-reporting
         #     num_examples = math.ceil(len(self.trainloader) * 2)
         # else:
-        if self.partition_id in [5, 6, 7, 8]:
-            pyt = PyTorchModel(self.net, device=str(self.device))
-            gen = pyt.get_random_layer_generator(seed=SEED)
-            *_, last = gen
-            _name, m = last
-            ndarrays_updated = get_weights(m)
-            parameters_updated = ndarrays_to_parameters(ndarrays_updated)
-        else:
-            pass
+        # if self.partition_id in [5, 6, 7, 8]:
+        #     pyt = PyTorchModel(self.net, device=str(self.device))
+        #     gen = pyt.get_random_layer_generator(seed=SEED)
+        #     *_, last = gen
+        #     _name, m = last
+        #     ndarrays_updated = get_weights(m)
+        #     parameters_updated = ndarrays_to_parameters(ndarrays_updated)
+        # else:
+        #     pass
         num_examples = len(self.trainloader)
         return FitRes(status=status, parameters=parameters_updated, num_examples=num_examples, metrics=metrics)
 

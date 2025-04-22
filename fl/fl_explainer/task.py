@@ -1,4 +1,3 @@
-import numpy as np
 from collections import OrderedDict
 from pathlib import Path
 
@@ -145,14 +144,7 @@ def train(net, trainloader, epochs: int, device, weight_decay=0, client_id=None)
         for batch in trainloader:
             optimizer.zero_grad(set_to_none=True)
             with torch.autocast(device_type=str(device), enabled=True):
-                if client_id and client_id in [5]:
-                    # Shift labels
-                    # labels = (batch["label"] + 1) % 10
-                    # Random labels
-                    # labels = torch.randint(0, 10, batch["label"].shape)
-                    pass
-                else:
-                    labels = batch["label"]
+                labels = batch["label"]
                 loss = criterion(net(batch["img"].to(device)), labels.to(device))
             scaler.scale(loss).backward()
             scaler.step(optimizer)

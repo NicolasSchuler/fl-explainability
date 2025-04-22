@@ -11,7 +11,7 @@ license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
   "alabaster>=1.0.0",
-  "flwr>=1.14.0",
+  "flwr==1.14.0",
   "flwr-datasets[vision]>=0.5.0",
   "grad-cam",
   "ipykernel>=6.29.5",
@@ -43,7 +43,7 @@ dependencies = [
   "ray>=2.40.0",
   "lime",
   "cupy-cuda12x",
-  "captum>=0.7.0",
+  "captum==0.7.0",
   "safetensors>=0.5.2",
   "cvxpy",
   "cma>=4.0.0",
