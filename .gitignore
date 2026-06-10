@@ -21,3 +21,4 @@ dist/
 fl/results/**
 analysis/**
 commands.txt
+.aider*

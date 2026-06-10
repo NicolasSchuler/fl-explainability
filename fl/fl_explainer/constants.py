@@ -4,7 +4,8 @@ from pathlib import Path
 import secrets
 
 BASE_PATH = Path(os.getcwd()) / "results"
-SEED = secrets.SystemRandom().randint(0, 2**32 - 1)
+_seed_env = os.environ.get("FL_SEED")
+SEED = int(_seed_env) if _seed_env is not None else secrets.SystemRandom().randint(0, 2**32 - 1)
 BACKGROUND_SIZE = 50
 LR = 0.001
 MOMENTUM = 0.9

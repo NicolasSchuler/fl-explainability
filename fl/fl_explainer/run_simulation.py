@@ -3,6 +3,7 @@ import importlib
 import json
 import os
 import pprint
+import secrets
 import signal
 import sys
 import uuid
@@ -94,6 +95,7 @@ else:
     "--ray-namespace", type=str, default="flwr-simulation", help="Namespace for Ray Cluster that is going to be used"
 )
 @click.option("--run-id", type=str, required=True, help="ID for the current run. Defaults to generated UUID4")
+@click.option("--seed", type=int, required=False, help="Optional seed for statistical reproducibility")
 @click.option(
     "--print-config",
     type=bool,
@@ -138,6 +140,11 @@ else:
 @click.argument("federation", nargs=1, type=str, required=False)
 def simulation(**kwargs):
     """This script runs a federated learning simulation"""
+    if kwargs["seed"] is None:
+        kwargs["seed"] = secrets.SystemRandom().randint(0, 2**32 - 1)
+    os.environ["FL_SEED"] = str(kwargs["seed"])
+    click.echo(f"Using seed: {kwargs['seed']}")
+
     from fl_explainer.common import init
     from fl_explainer.constants import BASE_PATH
     from fl_explainer.simulation.process_pool import ProcessPoolSimulator
@@ -274,7 +281,7 @@ def validate_config(kwargs: dict, pyproject: dict, base_path: Path):
     if kwargs["num_cpus_worker"]:
         config["num_cpus_worker"] = kwargs.pop("num_cpus_worker")
 
-        if kwargs["backend"] == "proccess-pool":
+        if kwargs["backend"] == "process-pool":
             click.echo("--num-cpus-worker option not supported when using ProcessPool Engine -> ignoring", err=True)
     else:
         try:
@@ -282,9 +289,9 @@ def validate_config(kwargs: dict, pyproject: dict, base_path: Path):
                 "backend"
             ]["client-resources"]["num-cpus"]
         except Exception:
+            config["num_cpus_worker"] = 1
             if kwargs["backend"] not in ["process-pool"]:
                 click.echo("Could not determine number of cpus core each worker gets, will default to 1", err=True)
-                config["num_cpus_worker"] = 1
 
     if kwargs["num_gpus_worker"]:
         config["num_gpus_worker"] = kwargs.pop("num_gpus_worker")
@@ -293,13 +300,13 @@ def validate_config(kwargs: dict, pyproject: dict, base_path: Path):
             click.echo("--num-gpus-worker option not supported when using ProcessPool Engine -> ignoring", err=True)
     else:
         try:
-            config["num_gpus_worker"] = pyproject["tool"]["flwr"]["federation"][config["federation"]]["options"][
+            config["num_gpus_worker"] = pyproject["tool"]["flwr"]["federations"][config["federation"]]["options"][
                 "backend"
             ]["client-resources"]["num-gpus"]
         except Exception:
+            config["num_gpus_worker"] = 0
             if kwargs["backend"] not in ["process-pool"]:
                 click.echo("Could not determine number of gpus each worker gets, will default to 0", err=True)
-                config["num_gpus_worker"] = 0
 
     if kwargs["num_cpus_total"]:
         config["num_cpus_total"] = kwargs.pop("num_cpus_total")
@@ -321,6 +328,8 @@ def validate_config(kwargs: dict, pyproject: dict, base_path: Path):
         if kwargs["backend"] not in ["process-pool"]:
             click.echo("Total number of gpus not provided assuming none are used")
             config["num_gpus_total"] = torch.cuda.device_count()
+        else:
+            config["num_gpus_total"] = 0
 
     if kwargs["max_memory_total"]:
         config["max_memory_total"] = kwargs.pop("max_memory_total")
@@ -335,13 +344,13 @@ def validate_config(kwargs: dict, pyproject: dict, base_path: Path):
     if kwargs["num_workers"]:
         config["num_workers"] = kwargs.pop("num_workers")
     else:
-        num_workers_cpu = config["num_cpus_total"] // config["num_cpus_worker"]
-        if config["num_gpus_worker"] == 0 or config["num_gpus_total"] == 0:
-            num_workers_gpu = 0
+        cpus_worker = max(1, int(config["num_cpus_worker"]))
+        num_workers_cpu = max(1, int(config["num_cpus_total"]) // cpus_worker)
+        if float(config["num_gpus_worker"]) > 0 and float(config["num_gpus_total"]) > 0:
+            num_workers_gpu = max(1, int(float(config["num_gpus_total"]) // float(config["num_gpus_worker"])))
+            num_workers = min(num_workers_cpu, num_workers_gpu)
         else:
-            num_workers_gpu = config["num_gpus_total"] // config["num_gpus_worker"]
-
-        num_workers = max(1, min(num_workers_cpu, num_workers_gpu))
+            num_workers = num_workers_cpu
         config["num_workers"] = int(num_workers)
     num_workers = config["num_workers"]
     click.echo(f"According to the configuration, will use {num_workers} number of workers")
@@ -352,6 +361,7 @@ def validate_config(kwargs: dict, pyproject: dict, base_path: Path):
 
     # Data Partitioner alpha
     config["alpha"] = pyproject["tool"]["flwr"]["app"]["config"]["alpha"]
+    config["seed"] = kwargs["seed"]
 
     config["kwargs"] = kwargs
     config["pyproject"] = pyproject

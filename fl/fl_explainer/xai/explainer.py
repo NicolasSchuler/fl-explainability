@@ -1,6 +1,6 @@
+from abc import ABC, abstractmethod
 from functools import partial
 import time
-from abc import ABC, abstractmethod
 from typing import Any, Callable, Optional
 
 import torch
@@ -16,7 +16,7 @@ class Explainer(ABC):
         net,
         loader,
         device: torch.device,
-        timeit: Optional[bool] = False,
+        timeit: bool = False,
         x_batch: Optional[Any] = None,
         y_batch: Optional[Any] = None,
     ) -> Explanation:
@@ -35,7 +35,12 @@ class Explainer(ABC):
         pass
 
     @staticmethod
-    def create_explainer(method: ExplainerMethods, method_kwargs={}):
+    def create_explainer(method: ExplainerMethods, method_kwargs: Optional[dict] = None, **kwargs):
+        resolved_kwargs = {}
+        if method_kwargs:
+            resolved_kwargs.update(method_kwargs)
+        resolved_kwargs.update(kwargs)
+
         class ConcreteExplainer(Explainer):
             def __init__(self, method, kwargs):
                 self.__dict__.update(kwargs)
@@ -43,7 +48,7 @@ class Explainer(ABC):
                 if self.method == ExplainerMethods.CUSTOM_AGGREGATE:
                     self._explain = method.get_calculate_func(kwargs)
                 else:
-                    if "return_rgb" in method_kwargs:
+                    if kwargs.get("return_rgb", False):
                         self._explain = partial(method.get_calculate_func(), return_rgb=True)
                     else:
                         self._explain = method.get_calculate_func()
@@ -95,4 +100,4 @@ class Explainer(ABC):
             def __repr__(self) -> str:
                 return f"{self.method}"
 
-        return ConcreteExplainer(method, method_kwargs)
+        return ConcreteExplainer(method, resolved_kwargs)

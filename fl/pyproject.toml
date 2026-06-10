@@ -62,6 +62,8 @@ keywords = [
 
 [project.scripts]
 fl = "fl_explainer.run_simulation:simulation"
+fl-generate-explanations = "fl_explainer.generate_explanation_images:main"
+fl-build-easy-indices = "fl_explainer.build_cifar10h_easy_indices:main"
 
 [tool.uv]
 # repository = "https://gitlab.kit.edu/Nicolas.Schuler/fl"
@@ -111,6 +113,7 @@ save-client-model = false
 save-global-model = false
 store-client-explanations = true
 store-global-explanations = true
+compute-xai-metrics = true
 # Data Partitioner
 alpha = 0.1
 # FedProx

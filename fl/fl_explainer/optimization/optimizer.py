@@ -10,7 +10,6 @@ from fl_explainer.metrics.irof.scoring_metric import Measures
 from fl_explainer.metrics.metrics import Metric
 from fl_explainer.utils import ceil_and_floor, cleanup, perturb_fn_random_noise
 from fl_explainer.xai.explainer import Explainer
-from fl_explainer.xai.explanation import Explanation
 import quantus
 from skimage.color import rgb2gray
 import torch
@@ -46,7 +45,9 @@ from fl_explainer.xai.methods import _generate_background_images
 
 class OptimizerStrategy[T, V](ABC):
     @abstractmethod
-    def optimize(self, input: T, target: V, **kwargs: dict[str, Any]) -> Explanation:
+    def optimize(
+        self, input: T, target: V, loader: Any = None, server_round: Optional[int] = None, **kwargs: Any
+    ) -> Any:
         pass
 
 
@@ -89,17 +90,21 @@ class MetricsOptimizer(OptimizerStrategy):
         self.stored_weights = None
 
     def optimize(
-        self, input: Optional[torch.Tensor] = None, target: Optional[torch.Tensor] = None, **kwargs: dict[str, Any]
-    ) -> Explanation:
-        loader = kwargs.pop("loader", None)
-        server_round = kwargs.pop("server_round", None)
+        self,
+        input: Optional[torch.Tensor] = None,
+        target: Optional[torch.Tensor] = None,
+        loader: Any = None,
+        server_round: Optional[int] = None,
+        evaluate_aggregate: bool = True,
+        **kwargs: Any,
+    ) -> dict[int, np.ndarray]:
         assert loader is not None  # currently not supported without loader
         explanations = []
         test_images = []
         test_labels = []
         for idx, explainer in enumerate(self.explainers):
             explanation = explainer.explain(self.net, loader, self.device)
-            explanation.save(Path(f"./idv-{idx}-explanation"))
+            explanation.save(Path(f"./idv-{server_round}-{idx}-explanation"))
             # Undo post-processing
             explanation.test_images = (np.swapaxes(np.swapaxes(explanation.test_images, 2, 1), -1, 1) - 0.5) * 2
             explanation.attribution = np.swapaxes(np.swapaxes(explanation.attribution, 2, 1), -1, 1)
@@ -171,7 +176,10 @@ class MetricsOptimizer(OptimizerStrategy):
         result_weights = self.calc_aggregate_weights(
             "pymoo", method_preferences, method_costs, weights, class_attr, server_round
         )
-        self.test_improvement(result_weights, loader, server_round)
+        self.stored_weights = result_weights
+        if evaluate_aggregate:
+            self.test_improvement(result_weights, loader, server_round)
+        return result_weights
 
     def calc_aggregate_weights(self, method, method_preferences, method_costs, weights, class_attr, server_round):
         match method:
@@ -230,7 +238,7 @@ class MetricsOptimizer(OptimizerStrategy):
         test_labels = []
         for idx, explainer in enumerate(explainers):
             explanation = explainer.explain(self.net, loader, self.device)
-            explanation.save(Path(f"./agg-{idx}-explanation"))
+            explanation.save(Path(f"./agg-{server_round}-{idx}-explanation"))
             # Undo post-processing
             explanation.test_images = (np.swapaxes(np.swapaxes(explanation.test_images, 2, 1), -1, 1) - 0.5) * 2
             explanation.attribution = np.swapaxes(np.swapaxes(explanation.attribution, 2, 1), -1, 1)
@@ -259,35 +267,42 @@ class MetricsOptimizer(OptimizerStrategy):
                 case ExplainerMetrics.CAPTUM_INFIDELITY:
                     later = []
                     weights[ExplainerMetrics.CAPTUM_INFIDELITY] = {}
-                    for c in class_attr.keys():
-                        phi = np.copy(class_attr[c])
-                        gamma_perts = []
-                        for i in range(self.num_samples):
-                            gamma_perts.append(
-                                torchvision.transforms.Normalize(mean=0.5, std=0.5)(
-                                    _perturb_fn_squares(torch.from_numpy(np.copy(test_images[c])).to(self.device))
+                    normalize_transform = torchvision.transforms.Normalize(mean=0.5, std=0.5)
+                    metric_res = []
+                    for e in explainers:
+                        metric_instance = Metric(self.net, self.device, e)
+                        metric_res.append(
+                            np.array(
+                                metric_instance.score(
+                                    metric,
+                                    loader=loader,
+                                    one_per_class=True,
+                                    **self.metrics_kwargs[metric],
                                 )
                             )
+                        )
+
+                    for c in class_attr.keys():
+                        phi = np.copy(class_attr[c])
+                        class_image = torch.from_numpy(np.copy(test_images[c])).to(self.device)
+                        gamma_perts = [
+                            normalize_transform(_perturb_fn_squares(class_image.clone()))
+                            for _ in range(self.num_samples)
+                        ]
                         gamma_perts = torch.stack(gamma_perts)
-                        out = self.net(gamma_perts)
-                        gamma_preds = torch.argmax(out, 1).detach().cpu().numpy()
+                        with torch.no_grad():
+                            out = self.net(gamma_perts)
+                            gamma_preds = torch.argmax(out, 1).detach().cpu().numpy()
                         phi = phi.reshape((len(explainers), 1 * 3 * 32 * 32)).T
                         gamma_perts = gamma_perts.reshape((self.num_samples, 3 * 32 * 32)).detach().cpu().numpy()
-                        # TODO: Fix double evaluation
-                        for e in explainers:
-                            metric_instance = Metric(self.net, self.device, e)
-                            metric_result = metric_instance.score(
-                                metric,
-                                loader=loader,
-                                one_per_class=True,
-                                **self.metrics_kwargs[metric],
-                            )
-                            print(f"Method: {e} | Metric: {metric} | Class {c}: {np.mean(np.array(metric_result))}")
+                        for idx, e in enumerate(explainers):
+                            score_mean = float(np.mean(metric_res[idx]))
+                            print(f"Method: {e} | Metric: {metric} | Class {c}: {score_mean}")
                             csv_writer.writerow({
                                 "method": e,
                                 "metric": metric,
                                 "class": c,
-                                "result": np.mean(np.array(metric_result)),
+                                "result": score_mean,
                             })
                         try:
                             weights[ExplainerMetrics.CAPTUM_INFIDELITY][c] = (
@@ -298,20 +313,10 @@ class MetricsOptimizer(OptimizerStrategy):
                         except cp.error.SolverError:
                             later.append(c)
                     if len(later) > 0:
-                        res = []
-                        for e in explainers:
-                            metric_instance = Metric(self.net, self.device, e)
-                            metric_result = metric_instance.score(
-                                metric,
-                                loader=loader,
-                                one_per_class=True,
-                                **self.metrics_kwargs[metric],
-                            )
-                            res.append(metric_result)
-                        r = np.array(res)
-                        w = np.zeros((len(explainers), 10))
+                        r = np.array(metric_res)
+                        w = np.zeros((len(explainers), self.num_classes))
                         # Just choose best -> minimum
-                        w[r.argmin(0), np.arange(10)] = 1.0
+                        w[r.argmin(0), np.arange(self.num_classes)] = 1.0
                         for c in later:
                             assert w[:, c].shape == (len(explainers),)
                             weights[ExplainerMetrics.CAPTUM_INFIDELITY][c] = w[:, c]
@@ -353,12 +358,13 @@ class MetricsOptimizer(OptimizerStrategy):
                                 perts.append(np.stack(x_perturbed, axis=0))
                             p = np.concatenate(perts, axis=0)
                             g1 = (p - np.expand_dims(np.copy(test_images[c]), axis=0)).reshape((99, 3 * 32 * 32))
-                            g2 = (
-                                (torch.argmax(self.net(torch.from_numpy(p).to(self.device)), 1) == c)
-                                .detach()
-                                .cpu()
-                                .numpy()
-                            )
+                            with torch.no_grad():
+                                g2 = (
+                                    (torch.argmax(self.net(torch.from_numpy(p).to(self.device)), 1) == c)
+                                    .detach()
+                                    .cpu()
+                                    .numpy()
+                                )
                             print(f"Method: {explainers[i]} | Metric: {metric} | Class {c}: {np.sum(g2)}")
                             csv_writer.writerow({
                                 "method": explainers[i],
@@ -370,16 +376,20 @@ class MetricsOptimizer(OptimizerStrategy):
                             phis.append(phi)
                             g1s.append(g1)
                             g2s.append(g2)
+                        # Flatten ROAD perturbation samples across explainers to match
+                        # _csolve_infidelity input contract: (n_samples, n_features)
+                        # and (n_samples,).
                         phi = np.stack(phis, axis=0).reshape(len(explainers), 3 * 32 * 32).T
-                        g1 = np.stack(g1s, axis=0)
-                        g2 = np.stack(g2s, axis=0)
+                        g1 = np.stack(g1s, axis=0).reshape(len(explainers) * 99, 3 * 32 * 32)
+                        g2_matrix = np.stack(g2s, axis=0)
+                        g2 = g2_matrix.reshape(len(explainers) * 99)
                         try:
                             weights[ExplainerMetrics.QUANTUS_FAITHFULNESS_ROAD][c] = (
                                 np.array([1.0]) if len(explainers) == 1 else self._csolve_infidelity(g1, phi, g2)
                             )
                         except cp.error.SolverError:
                             w = np.zeros((len(explainers),))
-                            w[np.argmax(np.sum(g2, axis=1))] = 1
+                            w[np.argmax(np.sum(g2_matrix, axis=1))] = 1
                             weights[ExplainerMetrics.QUANTUS_FAITHFULNESS_ROAD][c] = w
 
                 case ExplainerMetrics.CAPTUM_ATTACK_COMPARATOR:
@@ -394,123 +404,91 @@ class MetricsOptimizer(OptimizerStrategy):
                         nb_classes=self.num_classes,
                         clip_values=(-1, 1),
                     )
+                    pgd = PGD(self.net, torch.nn.CrossEntropyLoss(reduction="none"), lower_bound=-1, upper_bound=1)
+                    fgsm = FGSM(self.net, lower_bound=-1, upper_bound=1)
+                    rot = torchvision.transforms.RandomRotation(degrees=20)
+                    gaus = torchvision.transforms.GaussianBlur(kernel_size=3)
+                    auto_attack = AutoAttack(estimator=classifier)
+                    auto_conj_grad_attack = AutoConjugateGradient(estimator=classifier)
+                    auto_proj_grad_attack = AutoProjectedGradientDescent(estimator=classifier)
+                    carlini_attack = CarliniL2Method(classifier=classifier)
+                    deepfool_attack = DeepFool(classifier=classifier)
+                    fastgradient_attack = FastGradientMethod(estimator=classifier)
+                    iterative_method_attack = BasicIterativeMethod(estimator=classifier)
+                    momentum_fgsm = MomentumIterativeMethod(estimator=classifier)
+                    newtonfool = NewtonFool(classifier=classifier)
+                    rescale_agg_attack = RescalingAutoConjugateGradient(estimator=classifier)
+                    saliency_map_attack = SaliencyMapMethod(classifier=classifier)
+                    shadow_attack = ShadowAttack(estimator=classifier)
+                    spatial_transformation_attack = SpatialTransformation(classifier=classifier)
+                    square_attack = SquareAttack(estimator=classifier)
+                    zoo_attack = ZooAttack(classifier=classifier)
+                    elasticnet_attack = ElasticNet(classifier=classifier)
                     for c in class_attr.keys():
                         # number_attacks = 4
                         phi = np.copy(class_attr[c])
-                        gamma_perts = []
-                        classes = list(range(0, self.num_classes))
-                        classes.remove(c)
-                        # PGD-Attack
-                        pgd = PGD(self.net, torch.nn.CrossEntropyLoss(reduction="none"), lower_bound=-1, upper_bound=1)
-                        # FGSM-Attack
-                        fgsm = FGSM(self.net, lower_bound=-1, upper_bound=1)
+                        class_image_np = np.expand_dims(np.copy(test_images[c]), axis=0)
+                        class_image_t = torch.from_numpy(class_image_np).to(self.device)
+                        class_target = torch.tensor([c], dtype=torch.long, device=self.device)
                         pert_pgd = pgd.perturb(
-                            torch.from_numpy(np.copy(test_images[c])).unsqueeze(0).to(self.device),
-                            target=torch.tensor([c]).long().to(self.device),
+                            class_image_t.clone(),
+                            target=class_target,
                             step_num=10,
                             radius=0.13,
                             step_size=0.02,
                         ).squeeze(0)
                         pert_fgsm = fgsm.perturb(
-                            torch.from_numpy(np.copy(test_images[c])).unsqueeze(0).to(self.device),
-                            target=torch.tensor([c]).long().to(self.device),
+                            class_image_t.clone(),
+                            target=class_target,
                             epsilon=0.15,
                         ).squeeze(0)
-                        # Rotation
-                        rot = torchvision.transforms.RandomRotation(degrees=20)
-                        # Gaus-Blur
-                        gaus = torchvision.transforms.GaussianBlur(kernel_size=3)
-                        pert_rot = rot(torch.from_numpy(np.copy(test_images[c])).unsqueeze(0)).squeeze(0)
-                        pert_gaus = gaus(torch.from_numpy(np.copy(test_images[c])).unsqueeze(0)).squeeze(0)
-
-                        # Auto-Attack
-                        auto_attack = AutoAttack(estimator=classifier)
-                        pert_auto_attack = torch.from_numpy(
-                            auto_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
-                        ).squeeze(0)
-
-                        # Auto-Conjugated-Gradient-Attack
-                        auto_conj_grad_attack = AutoConjugateGradient(estimator=classifier)
+                        pert_rot = rot(torch.from_numpy(class_image_np)).squeeze(0)
+                        pert_gaus = gaus(torch.from_numpy(class_image_np)).squeeze(0)
+                        pert_auto_attack = torch.from_numpy(auto_attack.generate(x=class_image_np)).squeeze(0)
                         pert_auto_conj_grad_attack = torch.from_numpy(
-                            auto_conj_grad_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
+                            auto_conj_grad_attack.generate(x=class_image_np)
                         ).squeeze(0)
 
                         cleanup()
-                        # Auto-Projected-Gradient-Descent
-                        auto_proj_grad_attack = AutoProjectedGradientDescent(estimator=classifier)
                         pert_auto_proj_grad_attack = torch.from_numpy(
-                            auto_proj_grad_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
+                            auto_proj_grad_attack.generate(x=class_image_np)
                         ).squeeze(0)
-
-                        carlini_attack = CarliniL2Method(classifier=classifier)
-                        pert_carlini_attack = torch.from_numpy(
-                            carlini_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
-                        ).squeeze(0)
+                        pert_carlini_attack = torch.from_numpy(carlini_attack.generate(x=class_image_np)).squeeze(0)
 
                         cleanup()
-                        deepfool_attack = DeepFool(classifier=classifier)
-                        pert_deepfool_attack = torch.from_numpy(
-                            deepfool_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
-                        ).squeeze(0)
-
-                        fastgradient_attack = FastGradientMethod(estimator=classifier)
+                        pert_deepfool_attack = torch.from_numpy(deepfool_attack.generate(x=class_image_np)).squeeze(0)
                         pert_fastgradient_attack = torch.from_numpy(
-                            fastgradient_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
+                            fastgradient_attack.generate(x=class_image_np)
                         ).squeeze(0)
 
                         cleanup()
-                        iterative_method_attack = BasicIterativeMethod(estimator=classifier)
                         pert_iterative_method_attack = torch.from_numpy(
-                            iterative_method_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
+                            iterative_method_attack.generate(x=class_image_np)
                         ).squeeze(0)
-
-                        momentum_fgsm = MomentumIterativeMethod(estimator=classifier)
-                        pert_momentum_fgsm = torch.from_numpy(
-                            momentum_fgsm.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
-                        ).squeeze(0)
+                        pert_momentum_fgsm = torch.from_numpy(momentum_fgsm.generate(x=class_image_np)).squeeze(0)
 
                         cleanup()
-                        newtonfool = NewtonFool(classifier=classifier)
-                        pert_newtonfool = torch.from_numpy(
-                            newtonfool.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
-                        ).squeeze(0)
-
-                        rescale_agg_attack = RescalingAutoConjugateGradient(estimator=classifier)
+                        pert_newtonfool = torch.from_numpy(newtonfool.generate(x=class_image_np)).squeeze(0)
                         pert_rescale_agg_attack = torch.from_numpy(
-                            rescale_agg_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
+                            rescale_agg_attack.generate(x=class_image_np)
                         ).squeeze(0)
 
                         cleanup()
-                        saliency_map_attack = SaliencyMapMethod(classifier=classifier)
                         pert_saliency_map_attack = torch.from_numpy(
-                            saliency_map_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
+                            saliency_map_attack.generate(x=class_image_np)
                         ).squeeze(0)
-
-                        shadow_attack = ShadowAttack(estimator=classifier)
-                        pert_shadow_attack = torch.from_numpy(
-                            shadow_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
-                        ).squeeze(0)
+                        pert_shadow_attack = torch.from_numpy(shadow_attack.generate(x=class_image_np)).squeeze(0)
 
                         cleanup()
-                        spatial_transformation_attack = SpatialTransformation(classifier=classifier)
                         pert_spatial_transformation_attack = torch.from_numpy(
-                            spatial_transformation_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
+                            spatial_transformation_attack.generate(x=class_image_np)
                         ).squeeze(0)
-
-                        square_attack = SquareAttack(estimator=classifier)
-                        pert_square_attack = torch.from_numpy(
-                            square_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
-                        ).squeeze(0)
+                        pert_square_attack = torch.from_numpy(square_attack.generate(x=class_image_np)).squeeze(0)
 
                         cleanup()
-                        zoo_attack = ZooAttack(classifier=classifier)
-                        pert_zoo_attack = torch.from_numpy(
-                            zoo_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
-                        ).squeeze(0)
-
-                        elasticnet_attack = ElasticNet(classifier=classifier)
+                        pert_zoo_attack = torch.from_numpy(zoo_attack.generate(x=class_image_np)).squeeze(0)
                         pert_elasticnet_attack = torch.from_numpy(
-                            elasticnet_attack.generate(x=np.expand_dims(np.copy(test_images[c]), axis=0))
+                            elasticnet_attack.generate(x=class_image_np)
                         ).squeeze(0)
 
                         attacks = [
@@ -591,27 +569,26 @@ class MetricsOptimizer(OptimizerStrategy):
 
                 case ExplainerMetrics.CAPTUM_SENSITIVITY:
                     weights[ExplainerMetrics.CAPTUM_SENSITIVITY] = {}
+                    normalize_transform = torchvision.transforms.Normalize(mean=0.5, std=0.5)
                     for c in class_attr.keys():
                         phi = np.copy(class_attr[c])
-                        gamma_perts = []
-                        for i in range(self.num_samples):
-                            gamma_perts.append(
-                                torchvision.transforms.Normalize(mean=0.5, std=0.5)(
-                                    perturb_fn_random_noise(
-                                        torch.from_numpy(np.copy(test_images[c])).to(self.device),
-                                        self.perturb_radius,
-                                        self.device,
-                                    )[1]
-                                )
+                        class_image = torch.from_numpy(np.copy(test_images[c])).to(self.device)
+                        gamma_perts = [
+                            normalize_transform(
+                                perturb_fn_random_noise(class_image.clone(), self.perturb_radius, self.device)[1]
                             )
+                            for _ in range(self.num_samples)
+                        ]
+                        gamma_perts = torch.stack(gamma_perts).to(self.device)
                         exs = []
                         bg_img, bg_label = _generate_background_images(loader, self.device)
+                        target_tensor = torch.full((self.num_samples,), c, dtype=torch.long, device=self.device)
                         for explainer in explainers:
                             explanation = explainer.explain_with_input(  # type: ignore
                                 self.net,
                                 self.device,
-                                torch.stack(gamma_perts).to(self.device),
-                                torch.tensor([c]).repeat(self.num_samples).to(self.device),
+                                gamma_perts,
+                                target_tensor,
                                 bg_img,
                                 bg_label,
                             )
@@ -668,16 +645,9 @@ class MetricsOptimizer(OptimizerStrategy):
                             baseline_color=torch.zeros(3, device=self.device),
                             clip01=True,
                         )
-                        x_batch = np.empty((0, 3, 32, 32))
-                        y_batch = np.array([])
-                        a_batch = np.empty((0, 3, 32, 32))
-                        for idx, explainer in enumerate(explainers):
-                            x = np.expand_dims(np.copy(test_images[c]), axis=0)
-                            x_batch = np.concatenate((x_batch, x), axis=0)
-                            y = np.array([c])
-                            y_batch = np.concatenate((y_batch, y), axis=0)
-                            a = phi[idx]  # calculates for each channel if not then needs to be a grey image
-                            a_batch = np.concatenate((a_batch, a), axis=0)
+                        x_batch = np.repeat(np.expand_dims(np.copy(test_images[c]), axis=0), len(explainers), axis=0)
+                        y_batch = np.full((len(explainers),), c)
+                        a_batch = phi.reshape((len(explainers), 3, 32, 32))
                         score, _ = measure.compute_batch(  # type:ignore
                             torch.from_numpy(x_batch).float().to(self.device),
                             torch.from_numpy(a_batch).float().to(self.device),
@@ -686,18 +656,17 @@ class MetricsOptimizer(OptimizerStrategy):
                             DAUC=(metric is ExplainerMetrics.DAUC),
                             IROF=(metric is ExplainerMetrics.IROF),
                         )[label]
+                        score_np = score.detach().cpu().numpy()
                         for idx, e in enumerate(explainers):
-                            print(
-                                f"Method: {e} | Metric: {metric} | Class {c}: {np.mean(score[idx].detach().cpu().numpy())}"
-                            )
+                            print(f"Method: {e} | Metric: {metric} | Class {c}: {np.mean(score_np[idx])}")
                             csv_writer.writerow({
                                 "method": e,
                                 "metric": metric,
                                 "class": c,
-                                "result": np.mean(score[idx].detach().cpu().numpy()),
+                                "result": np.mean(score_np[idx]),
                             })
 
-                        mean = np.mean(score.detach().cpu().numpy(), axis=1)
+                        mean = np.mean(score_np, axis=1)
                         if metric in [ExplainerMetrics.IROF, ExplainerMetrics.IAUC]:
                             weights[metric][c] = np.array([1.0]) if len(explainers) == 1 else mean / np.sum(mean)
                         else:
@@ -707,10 +676,11 @@ class MetricsOptimizer(OptimizerStrategy):
                             )
                 case ExplainerMetrics.QUANTUS_COMPLEXITY_SPARSENESS:
                     weights[ExplainerMetrics.QUANTUS_COMPLEXITY_SPARSENESS] = {}
+                    sparseness_metric = quantus.Sparseness(**self.metrics_kwargs[metric])
                     for c in class_attr.keys():
                         phi = class_attr[c]
                         score = np.array([
-                            quantus.Sparseness(**self.metrics_kwargs[metric]).evaluate_batch(
+                            sparseness_metric.evaluate_batch(
                                 x_batch=np.expand_dims(rgb2gray(np.copy(test_images[c]), channel_axis=0), axis=0),
                                 y_batch=np.expand_dims(np.array([c]), axis=0),
                                 a_batch=np.expand_dims(rgb2gray(np.copy(phi[idx]).squeeze(0), channel_axis=0), axis=0),
@@ -733,13 +703,14 @@ class MetricsOptimizer(OptimizerStrategy):
                         )
                 case ExplainerMetrics.QUANTUS_FAITHFULNESS_SELECTIVITY:
                     weights[ExplainerMetrics.QUANTUS_FAITHFULNESS_SELECTIVITY] = {}
+                    selectivity_metric = quantus.Selectivity(**self.metrics_kwargs[metric])
                     for c in class_attr.keys():
                         phi = np.copy(class_attr[c])
 
                         perts = []
                         scores = []
                         for idx, e in enumerate(explainers):
-                            score, pert = quantus.Selectivity(**self.metrics_kwargs[metric])(
+                            score, pert = selectivity_metric(
                                 model=self.net,
                                 x_batch=np.expand_dims(np.copy(test_images[c]), axis=0),
                                 y_batch=np.expand_dims(np.array([c]), axis=0),
@@ -778,6 +749,7 @@ class MetricsOptimizer(OptimizerStrategy):
                             weights[metric][c] = w
                 case ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION:
                     weights[ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION] = {}
+                    faithfulness_correlation_metric = quantus.FaithfulnessCorrelation(**self.metrics_kwargs[metric])
                     for c in class_attr.keys():
                         phi = np.copy(class_attr[c])
                         perts = []
@@ -786,7 +758,7 @@ class MetricsOptimizer(OptimizerStrategy):
                             x_batch = np.expand_dims(np.copy(test_images[c]), axis=0)
                             y_batch = np.array([c])
                             a_batch = np.expand_dims(rgb2gray(np.copy(phi[idx]).squeeze(0), channel_axis=0), axis=0)
-                            score = quantus.FaithfulnessCorrelation(**self.metrics_kwargs[metric])(
+                            score = faithfulness_correlation_metric(
                                 model=self.net,
                                 x_batch=x_batch,
                                 y_batch=y_batch,
@@ -813,6 +785,7 @@ class MetricsOptimizer(OptimizerStrategy):
                         )
                 case ExplainerMetrics.QUANTUS_FAITHFULNESS_ESTIMATE:
                     weights[ExplainerMetrics.QUANTUS_FAITHFULNESS_ESTIMATE] = {}
+                    faithfulness_estimate_metric = quantus.FaithfulnessEstimate(**self.metrics_kwargs[metric])
                     for c in class_attr.keys():
                         phi = np.copy(class_attr[c])
                         perts = []
@@ -821,7 +794,7 @@ class MetricsOptimizer(OptimizerStrategy):
                             x_batch = np.expand_dims(np.copy(test_images[c]), axis=0)
                             y_batch = np.array([c])
                             a_batch = np.expand_dims(rgb2gray(np.copy(phi[idx]).squeeze(0), channel_axis=0), axis=0)
-                            score = quantus.FaithfulnessEstimate(**self.metrics_kwargs[metric])(
+                            score = faithfulness_estimate_metric(
                                 model=self.net,
                                 x_batch=x_batch,
                                 y_batch=y_batch,
@@ -847,6 +820,7 @@ class MetricsOptimizer(OptimizerStrategy):
                         weights[metric][c] = np.array([1.0]) if len(explainers) == 1 else w
                 case ExplainerMetrics.QUANTUS_FAITHFULNESS_PIXEL_FLIPPING:
                     weights[ExplainerMetrics.QUANTUS_FAITHFULNESS_PIXEL_FLIPPING] = {}
+                    pixel_flipping_metric = quantus.PixelFlipping(**self.metrics_kwargs[metric])
                     for c in class_attr.keys():
                         phi = np.copy(class_attr[c])
                         perts = []
@@ -855,7 +829,7 @@ class MetricsOptimizer(OptimizerStrategy):
                             x_batch = np.expand_dims(np.copy(test_images[c]), axis=0)
                             y_batch = np.array([c])
                             a_batch = np.expand_dims(rgb2gray(np.copy(phi[idx]).squeeze(0), channel_axis=0), axis=0)
-                            score, pert = quantus.PixelFlipping(**self.metrics_kwargs[metric])(
+                            score, pert = pixel_flipping_metric(
                                 model=self.net,
                                 x_batch=x_batch,
                                 y_batch=y_batch,
@@ -896,6 +870,7 @@ class MetricsOptimizer(OptimizerStrategy):
                             weights[metric][c] = w
                 case ExplainerMetrics.QUANTUS_FAITHFULNESS_REGION_PERTURBATION:
                     weights[ExplainerMetrics.QUANTUS_FAITHFULNESS_REGION_PERTURBATION] = {}
+                    region_perturbation_metric = quantus.RegionPerturbation(**self.metrics_kwargs[metric])
                     for c in class_attr.keys():
                         phi = np.copy(class_attr[c])
                         perts = []
@@ -904,7 +879,7 @@ class MetricsOptimizer(OptimizerStrategy):
                             x_batch = np.expand_dims(np.copy(test_images[c]), axis=0)
                             y_batch = np.array([c])
                             a_batch = np.expand_dims(rgb2gray(np.copy(phi[idx]).squeeze(0), channel_axis=0), axis=0)
-                            score, pert = quantus.RegionPerturbation(**self.metrics_kwargs[metric])(
+                            score, pert = region_perturbation_metric(
                                 model=self.net,
                                 x_batch=x_batch,
                                 y_batch=y_batch,
@@ -985,31 +960,31 @@ class MetricsOptimizer(OptimizerStrategy):
                         kw = self.metrics_kwargs[metric]
                         phi = np.copy(class_attr[c])
                         x_batch = np.expand_dims(test_images[c], axis=0)
-                        a_batch = phi
                         y_batch = np.array([c])
                         batch_size = x_batch.shape[0]
-                        a_batch = a_batch.reshape(batch_size, -1)
+                        x_batch_flat = x_batch.reshape(batch_size, -1)
+                        indexed_axes = np.tile(np.arange(0, x_batch[0].size), (batch_size, 1))
+                        bg_img, bg_label = _generate_background_images(loader, self.device)
+                        y_batch_t = torch.from_numpy(y_batch).to(self.device)
                         exs_perturbed = []
                         for step_id in range(kw["nr_samples"]):
                             # Perturb input.
-
-                            print(x_batch.reshape(batch_size, -1).shape)
                             x_perturbed = kw["perturb_func"](
-                                arr=x_batch.reshape(batch_size, -1),
-                                indices=np.tile(np.arange(0, x_batch[0].size), (batch_size, 1)),
+                                arr=x_batch_flat,
+                                indices=indexed_axes,
                                 indexed_axes=[1],
                             )
                             x_perturbed = x_perturbed.reshape(*x_batch.shape)
+                            x_perturbed_t = torch.from_numpy(x_perturbed).to(self.device)
 
                             # Generate explanation based on perturbed input x.
-                            bg_img, bg_label = _generate_background_images(loader, self.device)
                             perts = []
                             for e in explainers:
                                 a_perturbed = e.explain_with_input(
                                     self.net,
                                     self.device,
-                                    torch.from_numpy(x_perturbed).to(self.device),
-                                    torch.from_numpy(y_batch).to(self.device),
+                                    x_perturbed_t,
+                                    y_batch_t,
                                     bg_img,
                                     bg_label,
                                 ).attribution
@@ -1062,7 +1037,7 @@ class MetricsOptimizer(OptimizerStrategy):
                             })
 
                     r = np.array(res)
-                    w = np.zeros((len(explainers), 10))
+                    w = np.zeros((len(explainers), self.num_classes))
                     w[r.argmin(),] = 1
                     for c in class_attr.keys():
                         weights[ExplainerMetrics.QUANTUS_RANDOMISATION_MPRT][c] = (
@@ -1134,7 +1109,7 @@ def _cvxpy_aggregate_weights(
     lambda_cost = cp.Parameter(value=lambda_cost)
     p = np.array([pref[m] for m in metrics])
     # TODO: Use cost
-    c = np.array([costs[e.method] for e in explainers])
+    np.array([costs[e.method] for e in explainers])
     reduce_func = cp.log_sum_exp if use_logsum else cp.sum
 
     result_weights = {}

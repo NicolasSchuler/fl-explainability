@@ -11,46 +11,34 @@ from fl_explainer.utils import perturb_fn_random_noise, perturb_fn_squares
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 N_PERTURB_SAMPLES = 500
 explainer_methods: List[ExplainerMethods] = [
-    ExplainerMethods.CAPTUM_SALIENCY,
+    ExplainerMethods.CAPTUM_DECONVOLUTION,
+    ExplainerMethods.CAPTUM_DEEPLIFT,
     ExplainerMethods.CAPTUM_DEEPLIFT_SHAP,
     ExplainerMethods.CAPTUM_GRADIENT_SHAP,
-    ExplainerMethods.PYTORCH_GRAD_CAM,
-    ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS,
-    ExplainerMethods.PYTORCH_GRAD_CAM_HIRES,
-    ExplainerMethods.PYTORCH_GRAD_CAM_SCORE,
-    ExplainerMethods.PYTORCH_SHAPLEY_CAM,
-    ExplainerMethods.CAPTUM_DEEPLIFT,
-    ExplainerMethods.CAPTUM_DECONVOLUTION,
     ExplainerMethods.CAPTUM_GUIDED_BACKPROP,
+    ExplainerMethods.CAPTUM_GUIDED_GRADCAM,
     ExplainerMethods.CAPTUM_INPUT_X_GRADIENT,
     ExplainerMethods.CAPTUM_INTEGRATED_GRADIENTS,
-    ExplainerMethods.CAPTUM_GUIDED_GRADCAM,
-    ExplainerMethods.PYTORCH_GRAD_CAM_X,
-    ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN,
-    ExplainerMethods.PYTORCH_GRAD_CAM_EIGEN_GRAD,
-    ExplainerMethods.PYTORCH_GRAD_CAM_KPCA,
-    ExplainerMethods.PYTORCH_GRAD_CAM_ABLATION,
-    # ExplainerMethods.PYTHON_LIME,
+    ExplainerMethods.CAPTUM_SALIENCY,
+    ExplainerMethods.PYTORCH_GRAD_CAM_PLUS_PLUS,
+    ExplainerMethods.PYTORCH_GRAD_CAM_SCORE,
 ]
 explainer_methods_kwargs: Dict[ExplainerMethods, Dict] = {}
 explainer_metrics: List[ExplainerMetrics] = [
-    # ExplainerMetrics.QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE,  # NOT FOR LONG TAKING METHODS
     ExplainerMetrics.CAPTUM_ATTACK_COMPARATOR,
-    # ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION,
-    ExplainerMetrics.QUANTUS_FAITHFULNESS_PIXEL_FLIPPING,
     ExplainerMetrics.CAPTUM_INFIDELITY,
-    # ExplainerMetrics.QUANTUS_RANDOMISATION_MPRT,  # NOT FOR LONG TAKING METHODS
-    ExplainerMetrics.QUANTUS_FAITHFULNESS_REGION_PERTURBATION,
-    ExplainerMetrics.IROF,
+    ExplainerMetrics.CAPTUM_SENSITIVITY,
     ExplainerMetrics.IAUC,
+    ExplainerMetrics.IROF,
+    ExplainerMetrics.QUANTUS_COMPLEXITY_SPARSENESS,
+    ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_ESTIMATE,
+    ExplainerMetrics.QUANTUS_FAITHFULNESS_PIXEL_FLIPPING,
+    ExplainerMetrics.QUANTUS_FAITHFULNESS_REGION_PERTURBATION,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_ROAD,
-    # ExplainerMetrics.QUANTUS_COMPLEXITY_SPARSENESS,
     ExplainerMetrics.QUANTUS_FAITHFULNESS_SELECTIVITY,
-    ExplainerMetrics.CAPTUM_SENSITIVITY,  # NOT FOR LONG TAKING METHODS
-    # TODO: FIX following metrics
-    # ExplainerMetrics.QUANTUS_ROBUSTNESS_AVG_SENSITIVITY,  # NOT FOR LONG TAKING METHODS
-    # ExplainerMetrics.QUANTUS_ROBUSTNESS_MAX_SENSITIVITY,
+    ExplainerMetrics.QUANTUS_RANDOMISATION_MPRT,
+    ExplainerMetrics.QUANTUS_ROBUSTNESS_LOCAL_LIPSCHITZ_ESTIMATE,
 ]
 explainer_metrics_kwargs: Dict[ExplainerMetrics, Dict] = {
     ExplainerMetrics.QUANTUS_FAITHFULNESS_CORRELATION: {

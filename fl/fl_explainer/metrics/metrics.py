@@ -1,4 +1,3 @@
-import collections
 import gzip
 import pickle
 import random
@@ -378,8 +377,6 @@ class Metric:
             case ExplainerMetrics.CAPTUM_ATTACK_COMPARATOR:
                 import torchvision.transforms as transforms
 
-                ModelResult = collections.namedtuple("ModelResults", "accuracy logit softmax")
-
                 pgd = PGD(self.model, torch.nn.CrossEntropyLoss(reduction="none"), lower_bound=-1, upper_bound=1)
                 fgsm = FGSM(self.model, lower_bound=-1, upper_bound=1)
 
@@ -394,7 +391,10 @@ class Metric:
                     softmax_score = torch.gather(
                         torch.nn.functional.softmax(model_out, dim=0), 1, reshaped_target
                     ).detach()
-                    return ModelResult(accuracy=acc, logit=logit, softmax=softmax_score)
+                    # Use a plain tuple instead of a namedtuple. Captum's AttackComparator
+                    # summary for namedtuple metrics stores a dynamically-created ModelResults
+                    # type which is not pickleable across process boundaries.
+                    return (acc, logit, softmax_score)
 
                 normalize = transforms.Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5))
                 comparator = AttackComparator(forward_func=self.model, metric=attack_metric, preproc_fn=normalize)
@@ -456,7 +456,7 @@ class Metric:
         if one_per_class:
             idxs = {}
             for idx, data in enumerate(loader):
-                if len(idxs) == cifar10_classes:
+                if len(idxs) == len(cifar10_classes):
                     # gathered one sample from each class
                     break
                 label = data["label"]

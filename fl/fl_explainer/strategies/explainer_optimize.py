@@ -60,6 +60,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             self.batch_size = int(self.context.run_config["batch-size"])
             self.store_model: bool = bool(self.context.run_config["save-global-model"])
             self.store_explanations = bool(self.context.run_config["store-global-explanations"])
+            self.compute_xai_metrics = bool(self.context.run_config.get("compute-xai-metrics", True))
             self.explainer_metrics: List[ExplainerMetrics] = kwargs.pop("explainer_metrics", [])
             self.explainer_metrics_kwargs: Dict[ExplainerMethods, Dict] = kwargs.pop("explainer_metrics_kwargs", {})
             self.model_fn: Callable = kwargs.pop("model_fn")
@@ -84,35 +85,38 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             parameters_ndarrays = parameters_to_ndarrays(parameters)
             set_weights(self.net, parameters_ndarrays)
             self.net.eval()
-            # Don't evaluate first two rounds
+            # Run optimization only in late rounds.
             if server_round >= 25:
-                # Load model
-                num_clients = int(self.context.state.configs_records["config"]["num-clients"])  # pyright: ignore[reportArgumentType]
-                # Start evaluation on validation set
-                if self.fds is None:
-                    self.fds = load_fds(num_clients, partitioner_str=self.partitioner, alpha=self.alpha)
-                valloader = load_validation_data(self.fds)
-                val_labels, val_predictions = test_validation_prediction(
-                    self.net, valloader, self.device, self.batch_size
-                )
-                self._save_validation_results(val_labels, val_predictions, server_round)
-                exp_list = [
-                    Explainer.create_explainer(method, self.explainer_methods_kwargs.get(method, {}))
-                    for method in self.explainer_methods
-                ]
-                opt = MetricsOptimizer(
-                    self.net,
-                    exp_list,
-                    explainer_metrics,
-                    explainer_metrics_kwargs,
-                    10,
-                    self.device,
-                )
-                _ = opt.optimize(loader=valloader, server_round=server_round)
+                if self.compute_xai_metrics:
+                    # Load model
+                    num_clients = int(self.context.state.configs_records["config"]["num-clients"])  # pyright: ignore[reportArgumentType]
+                    # Start evaluation on validation set
+                    if self.fds is None:
+                        self.fds = load_fds(num_clients, partitioner_str=self.partitioner, alpha=self.alpha)
+                    valloader = load_validation_data(self.fds)
+                    val_labels, val_predictions = test_validation_prediction(
+                        self.net, valloader, self.device, self.batch_size
+                    )
+                    self._save_validation_results(val_labels, val_predictions, server_round)
+                    exp_list = [
+                        Explainer.create_explainer(method, self.explainer_methods_kwargs.get(method, {}))
+                        for method in self.explainer_methods
+                    ]
+                    opt = MetricsOptimizer(
+                        self.net,
+                        exp_list,
+                        explainer_metrics,
+                        explainer_metrics_kwargs,
+                        10,
+                        self.device,
+                    )
+                    _ = opt.optimize(loader=valloader, server_round=server_round)
+                    # Make sure to delete objects
+                    del valloader, val_predictions, val_labels
+                else:
+                    log(INFO, "[Global] Skipping XAI metric optimization (compute-xai-metrics=false)")
                 if self.store_model:
                     save_model(self.net, model_path)
-                # Make sure to delete objects
-                del valloader, val_predictions, val_labels
             cleanup()
             return None
 
@@ -169,7 +173,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                 if failures:
                     return None, {}
 
-                if "ServerSideFixedClipping":
+                if self.dp == "ServerSideFixedClipping":
                     cur_params = get_weights(self.net)
 
                     for _, res in results:

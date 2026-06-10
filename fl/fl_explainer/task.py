@@ -130,20 +130,21 @@ def load_validation_data(fds: FederatedDataset):
     return fds.load_split("test")
 
 
-def train(net, trainloader, epochs: int, device, weight_decay=0, client_id=None):
+def train(net, trainloader, epochs: int, device, weight_decay: float = 0, client_id=None):
     ("""Train the model on the training set.""",)
     net.to(device)  # move model to GPU if available
     criterion = torch.nn.CrossEntropyLoss().to(device)
     optimizer = torch.optim.Adam(net.parameters(), lr=LR, weight_decay=weight_decay)
     exp_lr_scheduler = lr_scheduler.StepLR(optimizer, step_size=7, gamma=0.1)
-    scaler = torch.GradScaler(enabled=True)
+    use_cuda_amp = device.type == "cuda"
+    scaler = torch.GradScaler(enabled=use_cuda_amp)
     net.train()
     running_loss = 0.0
     skip_lr_sched = False
     for _ in range(epochs):
         for batch in trainloader:
             optimizer.zero_grad(set_to_none=True)
-            with torch.autocast(device_type=str(device), enabled=True):
+            with torch.autocast(device_type="cuda" if use_cuda_amp else "cpu", enabled=use_cuda_amp):
                 labels = batch["label"]
                 loss = criterion(net(batch["img"].to(device)), labels.to(device))
             scaler.scale(loss).backward()

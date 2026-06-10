@@ -62,6 +62,7 @@ class Central(Strategy):
         self.explainer_methods_kwargs = explainer_methods_kwargs
         self.store_model: bool = bool(self.context.run_config["save-global-model"])
         self.store_explanations = bool(self.context.run_config["store-global-explanations"])
+        self.compute_xai_metrics = bool(self.context.run_config.get("compute-xai-metrics", True))
         self.explainer_metrics = explainer_metrics
         self.explainer_metrics_kwargs = explainer_metrics_kwargs
         self.model_fn: Callable[[], Module] = model_fn
@@ -151,7 +152,7 @@ class Central(Strategy):
         self._save_validation_results(val_labels, val_predictions, server_round)
         log(INFO, f"[ROUND {server_round}] Global Model Explanations/Metrics")
         self.model.eval()
-        if self.explainer_methods:
+        if self.explainer_methods and (self.store_explanations or self.compute_xai_metrics):
             for method in self.explainer_methods:
                 log(INFO, f"[Global] explanation with: {method}, in Round {server_round}")
                 explainer = Explainer.create_explainer(method, **self.explainer_methods_kwargs.get(method, {}))
@@ -159,7 +160,7 @@ class Central(Strategy):
                     explanation_path = BASE_PATH / f"experiment-{self.run_id}/global.round.{server_round}.{method}"
                     explanation = explainer.explain(self.model, valloader, self.device, timeit=True)
                     explanation.save(explanation_path, True)
-                if self.explainer_metrics:
+                if self.explainer_metrics and self.compute_xai_metrics:
                     for metric in self.explainer_metrics:
                         self._calculate_metric(metric, explainer, server_round, valloader)
                 del explainer

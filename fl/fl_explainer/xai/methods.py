@@ -1,5 +1,5 @@
 import random
-from logging import DEBUG
+from logging import DEBUG, WARNING
 from typing import Any, Optional, Tuple
 
 import numpy as np
@@ -41,14 +41,52 @@ from fl_explainer.utils import timeit, normalize
 from fl_explainer.xai.explanation import AttributionExplanation
 
 INTERNAL_BATCH_SIZE = 10
+_RELU_WARNING_CACHE: set[tuple[int, str]] = set()
+_DEEPLIFT_WARNING_CACHE: set[tuple[int, str]] = set()
+_POTENTIALLY_UNSUPPORTED_DEEPLIFT_ACTS = (torch.nn.SiLU, torch.nn.GELU, torch.nn.Mish, torch.nn.Hardswish)
+
+
+def _warn_relu_dependent_method(net: torch.nn.Module, method_name: str) -> None:
+    key = (id(net), method_name)
+    if key in _RELU_WARNING_CACHE:
+        return
+    if any(isinstance(module, torch.nn.ReLU) for module in net.modules()):
+        return
+
+    act_names = sorted({
+        type(module).__name__ for module in net.modules() if isinstance(module, _POTENTIALLY_UNSUPPORTED_DEEPLIFT_ACTS)
+    })
+    act_suffix = f" Found activations: {', '.join(act_names)}." if act_names else ""
+    log(
+        WARNING,
+        f"[XAI] {method_name} relies on ReLU modules for backward-hook behavior, but model has no nn.ReLU modules."
+        f" Output may degenerate to plain gradients.{act_suffix}",
+    )
+    _RELU_WARNING_CACHE.add(key)
+
+
+def _warn_deeplift_activation_support(net: torch.nn.Module, method_name: str) -> None:
+    key = (id(net), method_name)
+    if key in _DEEPLIFT_WARNING_CACHE:
+        return
+    unsupported = sorted({
+        type(module).__name__ for module in net.modules() if isinstance(module, _POTENTIALLY_UNSUPPORTED_DEEPLIFT_ACTS)
+    })
+    if not unsupported:
+        return
+
+    log(
+        WARNING,
+        f"[XAI] {method_name} may be approximate for this model. Captum DeepLift supports only a limited set of"
+        f" non-linearities; detected: {', '.join(unsupported)}.",
+    )
+    _DEEPLIFT_WARNING_CACHE.add(key)
 
 
 def _generate_test_images(loader, device) -> Tuple[torch.Tensor, torch.Tensor]:
     idxs = {}
     for idx, data in enumerate(loader):
-        if idx < 7419:
-            continue
-        if len(idxs) == cifar10_classes:
+        if len(idxs) == len(cifar10_classes):
             # gathered one sample from each class
             break
         label = data["label"]
@@ -178,7 +216,7 @@ def calc_shap_gradient_exaplainer(
         test_images_formatted = np.swapaxes(np.swapaxes(img.detach().cpu().numpy(), 1, -1), 1, 2)
         del e
         att.append(attribution)
-        preds.append(preds)
+        preds.append(predictions)
         img_formatted.append(test_images_formatted)
 
     attribution = np.concatenate(att)
@@ -245,6 +283,7 @@ def calc_captum_deeplift(
     background_images=None,
     background_labels=None,
 ) -> AttributionExplanation:
+    _warn_deeplift_activation_support(net, "DeepLift")
     return _calc_captum_no_baseline(
         net,
         loader,
@@ -306,6 +345,7 @@ def calc_captum_deeplift_shap(
     background_images=None,
     background_labels=None,
 ) -> AttributionExplanation:
+    _warn_deeplift_activation_support(net, "DeepLiftShap")
     return _calc_captum(
         net,
         loader,
@@ -417,6 +457,7 @@ def calc_captum_guided_backprop(
     background_images=None,
     background_labels=None,
 ) -> AttributionExplanation:
+    _warn_relu_dependent_method(net, "GuidedBackprop")
     return _calc_captum_no_baseline(
         net,
         loader,
@@ -437,6 +478,7 @@ def calc_captum_guided_gradcam(
     background_images=None,
     background_labels=None,
 ) -> AttributionExplanation:
+    _warn_relu_dependent_method(net, "GuidedGradCam")
     zero_grad(net)
     cap = GuidedGradCam(net, layer=net.features[0][0])
     test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch, device)
@@ -481,6 +523,7 @@ def calc_captum_deconvolution(
     background_images=None,
     background_labels=None,
 ) -> AttributionExplanation:
+    _warn_relu_dependent_method(net, "Deconvolution")
     return _calc_captum_no_baseline(
         net,
         loader,
@@ -750,7 +793,7 @@ def calc_pytorch_gradcam_full(
                 att.append(attribution)
                 preds.append(predictions)
 
-        test_images_formatted = np.swapaxes(np.swapaxes(img, 1, -1), 1, 2)
+        test_images_formatted = np.swapaxes(np.swapaxes(img.detach().cpu().numpy(), 1, -1), 1, 2)
         img_formatted.append(test_images_formatted)
 
     attribution = np.concatenate(att)
@@ -889,35 +932,46 @@ def calc_python_lime(
     zero_grad(net)
     test_images, test_labels = _reconcile_test_images(loader, x_batch, y_batch, device)
     explainer = lime_image.LimeImageExplainer()
+    test_images_np = np.swapaxes(np.swapaxes(test_images.detach().cpu().numpy(), 1, -1), 1, 2)
+    # Convert from normalized [-1, 1] to image space [0, 1] for LIME.
+    test_images_np = np.clip(test_images_np * 0.5 + 0.5, 0.0, 1.0).astype(np.float32)
 
     def batch_predict(images):
         net.to(device)
         net.eval()
-        batch = torch.stack(tuple(pytorch_transforms(i) for i in images), dim=0)
-        batch = batch.to(device)
-        logits = net(batch)
-        probs = F.softmax(logits, dim=1)
+        img_batch = np.asarray(images, dtype=np.float32)
+        # LIME image space [0, 1] -> model input space [-1, 1] with CHW layout.
+        batch = torch.from_numpy(np.transpose(img_batch, (0, 3, 1, 2)))
+        batch = ((batch - 0.5) / 0.5).to(device)
+        with torch.no_grad():
+            logits = net(batch)
+            probs = F.softmax(logits, dim=1)
         return probs.detach().cpu().numpy()
 
     att = []
     predictions = []
-    for i in range(len(test_images)):
-        x = np.moveaxis(test_images[i].detach().cpu().numpy(), 0, -1)
+    for i in range(len(test_images_np)):
+        x = test_images_np[i]
         label = int(test_labels[i].detach().cpu())
         explanation = explainer.explain_instance(
             x, batch_predict, top_labels=len(cifar10_classes.keys()), hide_color=0, num_samples=LIME_NUM_SAMPLES
         )
-        temp, _mask = explanation.get_image_and_mask(label, positive_only=False, num_features=5, hide_rest=True)
-        att.append(torch.from_numpy(temp))
-        predictions.append(net(test_images[i].unsqueeze(0).to(device)))
+        # Build a dense attribution map from superpixel weights.
+        attribution = np.zeros_like(explanation.segments, dtype=np.float32)
+        for segment_id, weight in explanation.local_exp[label]:
+            attribution[explanation.segments == segment_id] = weight
+        att.append(np.repeat(attribution[..., None], 3, axis=2))
+        with torch.no_grad():
+            predictions.append(net(test_images[i].unsqueeze(0).to(device)).detach().cpu().numpy())
 
-    attribution = torch.stack(att).detach().cpu().numpy()
+    attribution = np.array(att, dtype=np.float32)
+    preds = np.concatenate(predictions, axis=0)
     assert not np.isnan(attribution).any()
     return AttributionExplanation(
         attribution,
-        test_images.detach().cpu().numpy(),
+        test_images_np,
         test_labels.detach().cpu().numpy(),
-        np.squeeze(torch.stack(predictions).detach().cpu().numpy(), 1),
+        preds,
     )
 
 

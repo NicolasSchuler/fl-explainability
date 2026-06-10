@@ -1,10 +1,8 @@
-import math
-import multiprocessing
 from logging import DEBUG, INFO
-from typing import Callable, Dict, List, Optional, cast
+from collections.abc import Sized
+from typing import Any, Callable, Dict, List, Optional, cast
 
 import numpy as np
-from quantus import PyTorchModel
 import ray
 import torch
 from flwr.client import Client
@@ -19,6 +17,7 @@ from flwr.common import (
     GetParametersRes,
     NDArrays,
     Parameters,
+    Scalar,
     Status,
     ndarrays_to_parameters,
     parameters_to_ndarrays,
@@ -32,11 +31,15 @@ from flwr_datasets import FederatedDataset
 from sklearn.metrics import accuracy_score
 
 from fl_explainer.common import ClientMethods, ExplainerMethods, ExplainerMetrics
-from fl_explainer.constants import BASE_PATH, SEED
+from fl_explainer.constants import BASE_PATH
 from fl_explainer.metrics.metrics import Metric
 from fl_explainer.models import get_model
 from fl_explainer.settings import (
     device,
+    explainer_methods,
+    explainer_methods_kwargs,
+    explainer_metrics,
+    explainer_metrics_kwargs,
 )
 from fl_explainer.task import (
     get_weights,
@@ -103,7 +106,7 @@ class FlowerClient(Client):
     @gpu_stats(device=device)
     def fit(self, ins: FitIns) -> FitRes:
         server_round = int(ins.config["server_round"])
-        metrics = {"train_loss": 0.0, "val_loss": 0.0}
+        metrics: dict[str, Scalar] = {"train_loss": 0.0, "val_loss": 0.0}
         log(INFO, f"[Client {self.partition_id}] fit, config: {ins.config}")
         model_path = (
             BASE_PATH / f"experiment-{self.run_id}/local.client.{self.partition_id}.round.{server_round}.model.pth"
@@ -112,12 +115,11 @@ class FlowerClient(Client):
         set_weights(self.net, params)
         weight_decay = 0
         if "weight_decay" in ins.config:
-            weight_decay = ins.config["weight_decay"]
+            weight_decay = float(ins.config["weight_decay"])
             log(INFO, f"Use weight_decay: {weight_decay}")
 
         if "semaphore" in self.context.node_config:
-            semaphore = self.context.node_config.pop("semaphore")
-            assert isinstance(semaphore, multiprocessing.synchronize.Semaphore)
+            semaphore = cast(Any, self.context.node_config.pop("semaphore"))
             semaphore.acquire()  # type: ignore
             train_loss = train(
                 self.net,
@@ -182,7 +184,7 @@ class FlowerClient(Client):
         #     parameters_updated = ndarrays_to_parameters(ndarrays_updated)
         # else:
         #     pass
-        num_examples = len(self.trainloader)
+        num_examples = len(cast(Sized, self.trainloader.dataset))
         return FitRes(status=status, parameters=parameters_updated, num_examples=num_examples, metrics=metrics)
 
     @gpu_stats(device=device)
@@ -204,7 +206,7 @@ class FlowerClient(Client):
         return EvaluateRes(
             status=status,
             loss=loss,
-            num_examples=len(self.valloader),
+            num_examples=len(cast(Sized, self.valloader.dataset)),
             metrics={"accuracy": accuracy},
         )
         # DO NOTHING HERE
@@ -335,13 +337,15 @@ class FlowerClient(Client):
 def client_fn(
     context: Context, *args, method: Optional[ClientMethods] = None, fds: Optional[FederatedDataset] = None, **kwargs
 ) -> tuple[FitRes | EvaluateRes | GetParametersRes, Context] | Client:
+    enable_client_explanations = bool(context.run_config.get("store-client-explanations", False))
+
     client = FlowerClient(
         context,
         device,
-        [],
-        {},
-        [],
-        {},
+        explainer_methods if enable_client_explanations else [],
+        explainer_methods_kwargs if enable_client_explanations else {},
+        explainer_metrics if enable_client_explanations else [],
+        explainer_metrics_kwargs if enable_client_explanations else {},
         fds=fds,
         model_fn=get_model,
     ).to_client()

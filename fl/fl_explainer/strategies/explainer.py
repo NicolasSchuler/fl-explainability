@@ -63,6 +63,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             self.batch_size = int(self.context.run_config["batch-size"])
             self.store_model: bool = bool(self.context.run_config["save-global-model"])
             self.store_explanations = bool(self.context.run_config["store-global-explanations"])
+            self.compute_xai_metrics = bool(self.context.run_config.get("compute-xai-metrics", True))
             self.explainer_metrics: List[ExplainerMetrics] = kwargs.pop("explainer_metrics", [])
             self.explainer_metrics_kwargs: Dict[ExplainerMethods, Dict] = kwargs.pop("explainer_metrics_kwargs", {})
             self.model_fn: Callable = kwargs.pop("model_fn")
@@ -102,7 +103,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                 log(INFO, f"Validation Loss: {val_loss}")
                 self._save_validation_results(val_labels, val_predictions, server_round)
 
-                if self.explainer_methods:
+                if self.explainer_methods and (self.store_explanations or self.compute_xai_metrics):
                     for method in self.explainer_methods:
                         log(INFO, f"[Global] evaluate, explanation with: {method}, in Round {server_round}")
                         explainer = Explainer.create_explainer(method, **self.explainer_methods_kwargs.get(method, {}))
@@ -113,7 +114,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                             explanation = explainer.explain(self.net, valloader, self.device, timeit=True)
                             self.explanations[server_round] = explanation
                             explanation.save(explanation_path, True)
-                        if self.explainer_metrics:
+                        if self.explainer_metrics and self.compute_xai_metrics:
                             for metric in self.explainer_metrics:
                                 self._calculate_metric(self.net, metric, explainer, server_round, valloader)
                         cleanup()
@@ -152,7 +153,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
             # Set number of clients
             self.initial_parameters = parameters
             self._set_number_clients(client_manager.num_available())
-            decay = self._calculate_decay(server_round)
+            self._calculate_decay(server_round)
             fit_ins = super().configure_fit(server_round, parameters, client_manager)
             for _, ins in fit_ins:
                 ins.config.update({"server_round": server_round})
@@ -213,7 +214,7 @@ def generate_explainer_strategy(adapted_strategy: Type[Strategy]):
                 if failures:
                     return None, {}
 
-                if "ServerSideFixedClipping":
+                if self.dp == "ServerSideFixedClipping":
                     cur_params = get_weights(self.net)
 
                     for _, res in results:

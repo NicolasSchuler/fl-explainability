@@ -39,7 +39,7 @@ class RayTaskSimulator(Simulation):
         self._num_gpus_total = config["num_gpus_total"]
         self._num_workers = config["num_workers"]
         self._max_memory_total = config["max_memory_total"]
-        self._memory_worker = config["kwargs"]["max_memory_worker"] * 1024 * 1024
+        self._memory_worker = int(config["kwargs"]["max_memory_worker"] * 1024 * 1024 * 1024)
         self._max_tasks_per_child = config["kwargs"]["max_tasks_per_child"]
         if self._max_tasks_per_child is None:
             self._max_tasks_per_child = 1
