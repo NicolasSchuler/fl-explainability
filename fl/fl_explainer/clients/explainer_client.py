@@ -338,14 +338,15 @@ def client_fn(
     context: Context, *args, method: Optional[ClientMethods] = None, fds: Optional[FederatedDataset] = None, **kwargs
 ) -> tuple[FitRes | EvaluateRes | GetParametersRes, Context] | Client:
     enable_client_explanations = bool(context.run_config.get("store-client-explanations", False))
+    enable_client_metrics = enable_client_explanations and bool(context.run_config.get("compute-xai-metrics", True))
 
     client = FlowerClient(
         context,
         device,
         explainer_methods if enable_client_explanations else [],
         explainer_methods_kwargs if enable_client_explanations else {},
-        explainer_metrics if enable_client_explanations else [],
-        explainer_metrics_kwargs if enable_client_explanations else {},
+        explainer_metrics if enable_client_metrics else [],
+        explainer_metrics_kwargs if enable_client_metrics else {},
         fds=fds,
         model_fn=get_model,
     ).to_client()

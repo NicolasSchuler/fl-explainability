@@ -1,103 +1,68 @@
-# Source Code for the Federated Learning Simulation Engine
+# Federated Learning Explainability Replication Artifact
 
-This repository contains the source code for the federated learning simulations for the master's thesis: Integrating Explainability into Federated Learning: A Non-functional Requirement Perspective.
+This repository contains the code for federated learning simulations with integrated explainability (XAI), prepared as a replication artifact for a journal publication. The Python package and experiment workflows live under `fl/`.
 
-## Setup
+The project originated from the master's thesis "Integrating Explainability into Federated Learning: A Non-functional Requirement Perspective" and now focuses on command-first reproducibility for journal review.
 
-Clone this repository and then use the package manager https://github.com/astral-sh/uv for installing the project requirements:
+## Repository Layout
 
-`$ git clone git@gitlab.kit.edu:Nicolas.Schuler/fl.git`
+- `fl/fl_explainer/`: Python package for FL simulation, XAI methods, metrics, and optimization.
+- `fl/pyproject.toml`, `fl/uv.lock`: package metadata and locked dependency set.
+- `fl/docs/`: architecture notes and runbooks for reviewer-facing workflows.
+- `REPRODUCIBILITY.md`: clean setup, smoke run, output expectations, and current claim-to-artifact matrix.
+- `CITATION.cff`: software citation metadata.
 
-`$ cd fl && uv venv .venv && source .ven/bin/activate && uv pip install -r pyproject.toml`
+Raw outputs, checkpoints, downloaded data, logs, and local environments are intentionally ignored.
 
-## Usage
+## Quick Setup
 
+Use a Linux CUDA environment for full runs; the dependency set includes CUDA-oriented packages such as `cupy-cuda12x`.
+
+```bash
+git clone https://github.com/NicolasSchuler/fl-explainability.git
+cd fl-explainability/fl
+uv sync
+source .venv/bin/activate
 ```
-Usage: run_simulation.py [OPTIONS] CLIENT_FN SERVER_FN [FEDERATION]
 
-  This script runs a federated learning simulation
+Lightweight checks that do not require datasets or GPUs:
 
-Options:
-  -b, --backend [ray-task|process-pool]
-                                  Select which simulation backend to be used
-                                  [required]
-  -n, --num-clients INTEGER       Number of clients participating in the
-                                  federation
-  -r, --fl-rounds INTEGER         Number of federated learning rounds
-  --num-gpus-total FLOAT          Number of GPUs to be used for the *whole*
-                                  simulation. If not specified all available
-                                  are used. Only applicable for ray-task
-  --num-cpus-total INTEGER        Number of CPUs to be used for the *whole*
-                                  simulation. If not specified all available
-                                  are used
-  --num-workers INTEGER           Number of total workers used during the
-                                  *whole* simulation. If not explicitly given,
-                                  it will be calculated from the settings in
-                                  the pyproject.toml or if not possible
-                                  default to 1
-  --num-threads INTEGER           Set number of threads for torch,
-                                  OMP_NUM_THREADS, MKL_NUM_THREADS,
-                                  OPENBLAS_NUM_THREADS
-  --max-concurrency-training INTEGER
-                                  Sets the number of maximum Clients calling
-                                  concurrently train. Note: Only process-pool
-                                  backend is currently supported for this
-  --max-tasks-per-child INTEGER   Maximum number of calls a worker process can
-                                  execute before it gets replaced by a fresh
-                                  one. Applicable for ray-task and process
-                                  pool backend. Set to a low number e.g., 1 if
-                                  memory leakage is a problem. Defaults to 1
-                                  for ray-task and infinity for process-pool
-  --num-cpus-worker INTEGER       Number of CPUs each worker can utilize
-  --num-gpus-worker FLOAT         Number of GPUs each worker can utilize. Only
-                                  applicable for ray-task
-  --max-memory-total INTEGER      Total maximum memory to be utilized. Only
-                                  applicable for ray-task
-  --max-memory-worker FLOAT       Specify maximum memory a worker uses (in
-                                  GB). Only applicable for ray-task
-  --overwrite-app-config TEXT     JSON formatted string that overwrites values
-                                  in pyproject.toml [tool.flwr.app.config]
-                                  section
-  --overwrite-federation-config TEXT
-                                  JSON formatted string that overwrites values
-                                  in pyproject.toml [tool.flwr.federations.*]
-                                  section
-  --ray-address TEXT              Address for ray cluster
-  --ray-dashboard                 Activate Ray Dashboard
-  --ray-dashboard-port INTEGER    Ray Dashboard port
-  --ray-dashboard-host TEXT       Ray Dashboard host
-  --ray-namespace TEXT            Namespace for Ray Cluster that is going to
-                                  be used
-  --run-id TEXT                   ID for the current run. Defaults to
-                                  generated UUID4  [required]
-  --print-config BOOLEAN          Prints the parsed configuration at the
-                                  beginning of the simulation
-  --partitioner [IID|Dirichlet|Natural|Exponential|Square|Shard|Linear|Pathological|InnerDirichlet]
-                                  Partitioner to be used for data partitioning
-                                  [required]
-  --fl-algorithm [FedAvg|FedProx|FedOpt|FedAvgM|FedMedian|FedTrimmedAvg|Krum|FedXAI]
-                                  Choose FL algorithm that used for the
-                                  simulation  [required]
-  --dp [ClientSideAdaptiveClipping|ClientSideFixedClipping|ServerSideAdaptiveClipping|ServerSideFixedClipping]
-                                  Activate Differential Privacy Mechanisms for
-                                  the Simulation
-  --help                          Show this message and exit.
-
+```bash
+ruff check --no-fix --select F,E9 fl_explainer
+python -m compileall -q fl_explainer
 ```
-## Examples
-Run simulation for 25 rounds with 6 workers and the process-pool engine with the federated learning algorithm FedAvg and data partitioning schema IID.
 
+## Smoke Run
 
-> `$ python fl_explainer/run_simulation.py fl_explainer.fn fl_explainer.fn -b process-pool --num-workers 6 --run-id n-0 --fl-algorithm FedAvg --partitioner IID -r 25`
+```bash
+python fl_explainer/run_simulation.py \
+  fl_explainer.entrypoints.baseline_fn fl_explainer.entrypoints.baseline_fn \
+  -b process-pool \
+  --num-workers 2 \
+  --seed 12345 \
+  --run-id artifact-smoke \
+  --fl-algorithm FedAvg \
+  --partitioner IID \
+  -r 2 \
+  --overwrite-app-config '{"store-client-explanations": false, "store-global-explanations": false, "compute-xai-metrics": false}'
+```
 
-## Thesis Results Replication
+Outputs are written to `fl/results/experiment-artifact-smoke/`.
 
-The thesis results can be replicated by running the federated learning simulation as stated in the thesis documentation for each experiment. Because of the size of the results obtained, we packaged all data in a separate repository:
+## Reproduction And Data
 
-> https://doi.org/10.7910/DVN/PNMARJ
+Start with `REPRODUCIBILITY.md` for the reviewer runbook, current evidence level, and known limitations. Detailed package notes are in `fl/README.md`.
 
-This separate repository also includes the Jupyter notebooks used for creating the figures in the final master's thesis.
+The historical thesis raw experiment data and notebooks are archived separately:
 
-The folder `/analysis` contains jupyter-notebooks for single experimental runs and `/fl/results` contains the raw experiment data, as well as Jupyter notebooks for experiments that evaluated multiple runs and the survey. 
+https://doi.org/10.7910/DVN/PNMARJ
 
-Additionally, it contains the python-package versions for the virtual environment used, as well as the results for the survey.
+Journal-specific tables, figures, checkpoints, and tolerances should be added to the claim-to-artifact matrix before final release.
+
+## Citation
+
+Use `CITATION.cff` for software citation metadata. Add the final journal article citation and DOI once available.
+
+## License
+
+Code is released under the MIT License. See `LICENSE` and `fl/LICENSE`.

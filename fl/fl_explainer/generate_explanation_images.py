@@ -319,6 +319,15 @@ def _method_kwargs(method: ExplainerMethods) -> dict[str, Any]:
     return {}
 
 
+def _seed_explanation_generation(seed: int) -> None:
+    os.environ["FL_SEED"] = str(seed)
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
 def _required_optimizer_sample_count(metrics_kwargs: dict[Any, dict[str, Any]]) -> int:
     # Metric.score defaults to sample_size=10 and enforces BACKGROUND_SIZE <= len(loader).
     required_by_metrics = 10
@@ -572,9 +581,8 @@ def main(
     evaluate_aggregate: bool,
     super_resolution: bool,
 ):
+    _seed_explanation_generation(seed)
     rng = random.Random(seed)
-    np.random.seed(seed)
-    torch.manual_seed(seed)
     render = VISUAL_PROFILES[visual_profile]
 
     checkpoint = _resolve_checkpoint_path(run_id, round_id, checkpoint_path)
@@ -664,6 +672,7 @@ def main(
         metrics_kwargs=explainer_metrics_kwargs,
         num_classes=len(cifar10_classes),
         device=device,
+        seed=seed,
     )
     weights = optimizer.optimize(loader=opt_sampled_ds, server_round=used_round, evaluate_aggregate=evaluate_aggregate)
 

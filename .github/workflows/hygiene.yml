@@ -1,0 +1,20 @@
+name: hygiene
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install lightweight check tools
+        run: python -m pip install ruff==0.8.4
+      - name: Fatal Ruff checks
+        run: ruff check --no-fix --select F,E9 fl/fl_explainer
+      - name: Syntax compile
+        run: python -m compileall -q fl/fl_explainer

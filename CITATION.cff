@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use this replication artifact, please cite the associated journal article when available and this software archive."
+title: "Federated Learning Explainability Replication Artifact"
+type: software
+authors:
+  - family-names: Schuler
+    given-names: Nicolas
+    email: nicolas.schuler@kit.edu
+  - family-names: Camilli
+    given-names: Matteo
+    email: matteo.camilli@polimi.it
+  - family-names: Scotti
+    given-names: Vincenzo
+    email: vincenzo.scotti@kit.edu
+  - family-names: Mirandola
+    given-names: Raffaela
+    email: raffaela.mirandola@kit.edu
+version: 0.1.0
+repository-code: "https://github.com/NicolasSchuler/fl-explainability"
+license: MIT
+keywords:
+  - federated learning
+  - explainable artificial intelligence
+  - replication artifact

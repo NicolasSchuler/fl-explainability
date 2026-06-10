@@ -106,14 +106,15 @@ Each run writes to `results/experiment-<run_id>/`:
 ## Development Commands
 
 ```bash
-uv venv .venv
+uv sync
 source .venv/bin/activate
-uv pip install -r pyproject.toml
 
-ruff check .
+ruff check --no-fix --select F,E9 fl_explainer
 ruff format .
-pyright
+python -m compileall -q fl_explainer
 ```
+
+The full dependency set targets Linux/CUDA environments. On macOS, `uv sync` can fail because `cupy-cuda12x` does not provide a compatible wheel.
 
 Recommended smoke test after behavior changes:
 
@@ -164,3 +165,5 @@ See `docs/architecture.md` for a full module-by-module map, sequence-level workf
 For train+generate commands tailored to explanation optimization, see:
 
 - `docs/runbook-explanation-optimization.md`
+
+For reviewer-facing setup, artifact status, data notes, and the claim-to-artifact matrix, see the repository-level `../REPRODUCIBILITY.md`.

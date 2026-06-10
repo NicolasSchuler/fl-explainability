@@ -1,14 +1,17 @@
 [project]
 name = "fl"
 version = "0.1.0"
-description = "Federated Learning Experiments for Master's Thesis @ KIT"
+description = "Replication artifact for federated learning explainability experiments"
 authors = [
-  { name = "Nicolas Sebastian Schuler", email = "nicolas.schuler@student.kit.edu" },
+  { name = "Nicolas Schuler", email = "nicolas.schuler@kit.edu" },
+  { name = "Matteo Camilli", email = "matteo.camilli@polimi.it" },
+  { name = "Vincenzo Scotti", email = "vincenzo.scotti@kit.edu" },
+  { name = "Raffaela Mirandola", email = "raffaela.mirandola@kit.edu" },
 ]
 readme = { "file" = "README.md", content-type = "text/markdown" }
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = [
   "alabaster>=1.0.0",
   "flwr==1.14.0",
@@ -60,14 +63,18 @@ keywords = [
   "Artificial Intelligence",
 ]
 
+[project.urls]
+Repository = "https://github.com/NicolasSchuler/fl-explainability"
+Documentation = "https://github.com/NicolasSchuler/fl-explainability/blob/main/REPRODUCIBILITY.md"
+Data = "https://doi.org/10.7910/DVN/PNMARJ"
+
 [project.scripts]
 fl = "fl_explainer.run_simulation:simulation"
 fl-generate-explanations = "fl_explainer.generate_explanation_images:main"
 fl-build-easy-indices = "fl_explainer.build_cifar10h_easy_indices:main"
 
-[tool.uv]
-# repository = "https://gitlab.kit.edu/Nicolas.Schuler/fl"
-dev-dependencies = [
+[dependency-groups]
+dev = [
   "guppy3>=3.1.5",
   "py-spy>=0.4.0",
   "pyright>=1.1.391",
@@ -96,7 +103,7 @@ packages = ["."]
 exclude = ["results/**"]
 
 [tool.flwr.app]
-publisher = "Nicolas Sebastian Schuler"
+publisher = "Nicolas Schuler"
 
 [tool.flwr.app.components]
 serverapp = "fl_explainer.server_app:server_app"

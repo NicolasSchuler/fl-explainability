@@ -1,5 +1,7 @@
-#*.pickle filter=lfs diff=lfs merge=lfs -text
-#*.npz filter=lfs diff=lfs merge=lfs -text
-#*.ipynb filter=lfs diff=lfs merge=lfs -text
-#*.png filter=lfs diff=lfs merge=lfs -text
-#* !text !filter !merge !diff
+*.npz binary
+*.pickle binary
+*.pickle.gz binary
+*.safetensors binary
+*.png binary
+*.jpg binary
+*.jpeg binary

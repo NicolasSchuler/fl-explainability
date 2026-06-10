@@ -72,6 +72,7 @@ class MetricsOptimizer(OptimizerStrategy):
         ceil_limit=0.01,
         lambda_cost=1.0,
         lambda_pref=1.0,
+        seed: int | None = None,
     ):
         self.net = net
         self.explainers = explainers
@@ -87,6 +88,7 @@ class MetricsOptimizer(OptimizerStrategy):
         self.ceil_limit = ceil_limit
         self.lambda_cost = lambda_cost
         self.lambda_pref = lambda_pref
+        self.seed = SEED if seed is None else seed
         self.stored_weights = None
 
     def optimize(
@@ -220,6 +222,7 @@ class MetricsOptimizer(OptimizerStrategy):
                     "pseudo",
                     use_logsum=True,
                     server_round=server_round,
+                    seed=self.seed,
                     # over_all_classes=True,
                     # use_ceiled_costs=True,  # TODO: remove
                 )
@@ -1213,6 +1216,7 @@ def _pymoo_aggregate_weights(
     server_round=None,
     use_ceiled_costs=False,
     n_gen=2000,
+    seed=SEED,
 ):
     from pymoo.core.problem import ElementwiseProblem
     from pymoo.algorithms.moo.nsga2 import NSGA2
@@ -1321,7 +1325,7 @@ def _pymoo_aggregate_weights(
             problem = ConstraintsAsObjective(WeightAggregationProblem())
         else:
             problem = WeightAggregationProblem()
-        res = minimize(problem, alg, termination, seed=SEED, save_history=True)
+        res = minimize(problem, alg, termination, seed=seed, save_history=True)
 
         X = res.X
         F = res.F

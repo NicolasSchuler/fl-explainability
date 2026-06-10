@@ -1,4 +1,4 @@
-from logging import WARNING, INFO
+from logging import WARNING
 from typing import Callable, Optional, Union
 
 from fl_explainer.constants import BASE_PATH
